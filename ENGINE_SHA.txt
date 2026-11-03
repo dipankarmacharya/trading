@@ -1,0 +1,13 @@
+# Pinned upstream commit for engine/day-trader-skill
+# Repository: https://github.com/Jakeschincariol/day-trader-skill
+# Do not edit algorithm files under engine/day-trader-skill/.
+# To refresh: re-clone that SHA (or newer) and update this file.
+
+repo=https://github.com/Jakeschincariol/day-trader-skill
+commit=3d0f4ef6986f4984b7c6bd46f7ff4f87744c3abd
+short=3d0f4ef
+date=2026-10-20
+message=The Trader skill v2: 11 day-trading skills
+content_tree_sha256=919a9cf35de41c41404ba65e0dd186bd295b53a688749a68e75ef5c684e4e248
+verified=2026-11-02
+integrity=OK

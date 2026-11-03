@@ -1,0 +1,52 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+  --bg: #0b0e11;
+  --panel: #12161c;
+  --border: #1e2530;
+  --text: #e8edf5;
+  --muted: #8b95a5;
+  --pass: #2dd4bf;
+  --wait: #f59e0b;
+  --block: #f04343;
+}
+
+html,
+body {
+  min-height: 100%;
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* Dense terminal tables */
+table {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Focus rings for accessibility */
+:focus-visible {
+  outline: 1px solid rgba(45, 212, 191, 0.55);
+  outline-offset: 2px;
+}
+
+@layer components {
+  .field {
+    @apply w-full rounded border border-terminal-border bg-[#0a0d11] px-2.5 py-1.5 font-mono text-xs text-terminal-text placeholder:text-terminal-muted/60 focus:border-terminal-pass/40 focus:outline-none disabled:opacity-50;
+  }
+}
+
+/* Scrollbars (webkit) */
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background: #1e2530;
+  border-radius: 4px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
