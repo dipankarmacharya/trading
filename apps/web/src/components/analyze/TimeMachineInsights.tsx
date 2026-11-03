@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { SimVsHistory } from "@/components/timemachine/SimVsHistory";
 import { ErrorDisplay } from "@/components/ui/ErrorDisplay";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -18,6 +18,11 @@ import {
   TM_OFFLINE_FIXTURE,
   TM_OFFLINE_NOW,
 } from "@/lib/timemachine/constants";
+import {
+  ENGINE_DEFAULT_UNTIL,
+  formatCutoffLabel,
+  resolveTimemachineCutoff,
+} from "@/lib/timemachine/cutoff";
 import { resolveMcView } from "@/lib/timemachine/resolveMc";
 import { useJobPoller, isTerminalStatus } from "@/hooks/useJobPoller";
 
@@ -32,6 +37,7 @@ export type TmInsightStatus = {
   until: string | null;
   runId: string | null;
   offlineFixture: boolean;
+  stale?: boolean;
 };
 
 export function TimeMachineInsights({
@@ -54,57 +60,112 @@ export function TimeMachineInsights({
   const [verdictNotes, setVerdictNotes] = useState<string | string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [stalePrior, setStalePrior] = useState(false);
   const [lastRequest, setLastRequest] = useState<{
     seed: number;
     window: number;
-    until: string;
+    until?: string;
     replays: number;
   } | null>(null);
 
+  const loadGen = useRef(0);
+  const symbolRef = useRef(symbol);
+  const hasDocRef = useRef(false);
+  symbolRef.current = symbol;
+
   const { job, watch, stop } = useJobPoller(900);
+
+  const applyPayload = useCallback(
+    (payload: {
+      timemachine: TimeMachineDocument;
+      mc_summary?: TimeMachineMcSummary | null;
+      history_summary?: TimeMachineHistorySummary | null;
+      verdict?: string | null;
+      verdict_notes?: string | string[] | null;
+    }) => {
+      setDoc(payload.timemachine);
+      setSummary(payload.mc_summary || null);
+      setHistory(payload.history_summary || null);
+      setVerdict(payload.verdict || payload.timemachine?.verdict || null);
+      setVerdictNotes(
+        payload.verdict_notes || payload.timemachine?.verdict_notes || null,
+      );
+      setStalePrior(false);
+      hasDocRef.current = true;
+    },
+    [],
+  );
 
   const load = useCallback(async () => {
     if (!symbol) return;
-    const res = await api.timemachineLatest(symbol);
+    const gen = ++loadGen.current;
+    const forSymbol = symbol;
+    const res = await api.timemachineLatest(forSymbol);
+    if (gen !== loadGen.current || symbolRef.current !== forSymbol) return;
     if (!res.ok) {
-      if (res.error.code !== "missing_data" && res.error.code !== "symbol_mismatch") {
-        setError(res.error.message);
-      } else if (res.error.code === "symbol_mismatch") {
+      if (res.error.code === "aborted") return;
+      if (res.error.code === "symbol_mismatch") {
+        // Do not show another symbol's artifact under this symbol.
         setError(res.error.message);
         setDoc(null);
         setSummary(null);
         setHistory(null);
         setVerdict(null);
-      } else {
-        setError(null);
-        setDoc(null);
-        setSummary(null);
-        setHistory(null);
-        setVerdict(null);
+        setStalePrior(false);
+        hasDocRef.current = false;
+        return;
       }
+      if (res.error.code === "missing_data") {
+        setError(null);
+        // Keep prior successful panel only if it already matches this symbol.
+        return;
+      }
+      // Failed refresh: keep prior successful results and label them stale.
+      setError(res.error.message);
+      if (hasDocRef.current) setStalePrior(true);
       return;
     }
     setError(null);
-    setDoc(res.data.timemachine);
-    setSummary(res.data.mc_summary);
-    setHistory(res.data.history_summary);
-    setVerdict(res.data.verdict || res.data.timemachine?.verdict || null);
-    setVerdictNotes(res.data.verdict_notes || res.data.timemachine?.verdict_notes || null);
+    applyPayload(res.data);
+  }, [symbol, applyPayload]);
+
+  useEffect(() => {
+    loadGen.current += 1;
+    stop();
+    setBusy(false);
+    setError(null);
+    setDoc(null);
+    setSummary(null);
+    setHistory(null);
+    setVerdict(null);
+    setVerdictNotes(null);
+    setStalePrior(false);
+    hasDocRef.current = false;
+    setLastRequest(null);
+    void load();
+    // Intentionally only on symbol change — load is recreated often.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbol]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    return () => {
+      loadGen.current += 1;
+      stop();
+    };
+  }, [stop]);
 
   useEffect(() => {
     if (!job || !isTerminalStatus(job.status)) return;
     setBusy(false);
     if (job.status === "completed") {
       void load();
-    } else if (job.status === "failed") {
+    } else if (job.status === "failed" || job.status === "cancelled" || job.status === "interrupted") {
       setError(
-        (typeof job.error?.message === "string" && job.error.message) || "Time Machine failed",
+        (typeof job.error?.message === "string" && job.error.message) ||
+          `Time Machine ${job.status}`,
       );
+      // Preserve previous successful artifact; mark as prior/stale.
+      if (hasDocRef.current) setStalePrior(true);
     }
   }, [job, load]);
 
@@ -133,9 +194,9 @@ export function TimeMachineInsights({
       until: resolved.until.value != null ? String(resolved.until.value) : null,
       runId: job?.id || null,
       offlineFixture: doc?.source === "offline" || offline,
+      stale: stalePrior,
     };
     onStatus(next);
-    // Intentionally omit `job` object identity — depend on id/status via busy + run completion effects.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- stabilize parent updates
   }, [
     onStatus,
@@ -148,31 +209,46 @@ export function TimeMachineInsights({
     job?.id,
     job?.status,
     offline,
+    stalePrior,
   ]);
 
   const run = async () => {
+    const forSymbol = symbol;
     setBusy(true);
     setError(null);
     stop();
+    // Prefer plan flat_by; omit until so API maps workspace plan → --until (SKILL).
+    // Do not hardcode 15:55 here — that would mask engine default 16:00 when no plan exists.
+    const cutoff = resolveTimemachineCutoff({
+      requestedUntil: null,
+      planFlatBy: planFlatBy || null,
+    });
     const req = {
       seed: TM_DEFAULT_SEED,
       window: TM_DEFAULT_WINDOW,
-      until: planFlatBy || "15:55",
-      replays: offline ? 2000 : TM_DEFAULT_REPLAYS,
+      until: cutoff.argv_passes_until ? cutoff.effective_until : undefined,
+      // Full canonical 10k replays (seed 19) for offline + live — matches engine reel.
+      replays: TM_DEFAULT_REPLAYS,
     };
     setLastRequest(req);
     const res = await api.timemachineRun({
-      symbol,
+      symbol: forSymbol,
       use_workspace_plan: true,
       write: true,
       ...req,
+      // When until omitted, API still maps trader/plan.json flat_by → --until.
       entry_time: planEntryTime || "10:15 AM",
       now: offline ? TM_OFFLINE_NOW : undefined,
       offline: offline ? TM_OFFLINE_FIXTURE : undefined,
     });
+    if (symbolRef.current !== forSymbol) {
+      setBusy(false);
+      return;
+    }
     if (!res.ok) {
       setBusy(false);
       setError(res.error.message);
+      if (hasDocRef.current) setStalePrior(true);
       return;
     }
     await watch(res.data.job_id);
@@ -184,10 +260,21 @@ export function TimeMachineInsights({
         <div>
           <h2 className="text-sm font-medium text-terminal-text">Time Machine insights</h2>
           <p className="font-mono text-[10px] text-terminal-muted">
-            GET /api/timemachine/latest · POST /api/timemachine/run · symbol {symbol}
+            {TM_DEFAULT_REPLAYS.toLocaleString("en-US")} replays · seed {TM_DEFAULT_SEED} · symbol{" "}
+            {symbol}
+          </p>
+          <p className="font-mono text-[10px] text-terminal-muted">
+            {formatCutoffLabel(
+              resolveTimemachineCutoff({
+                requestedUntil: lastRequest?.until || null,
+                planFlatBy: planFlatBy || null,
+              }),
+            )}
+            {" · "}engine default {ENGINE_DEFAULT_UNTIL}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {stalePrior ? <StatusBadge tone="wait">Prior result (stale)</StatusBadge> : null}
           {doc?.source === "offline" ? (
             <StatusBadge tone="wait">Offline fixture</StatusBadge>
           ) : doc ? (
@@ -220,6 +307,12 @@ export function TimeMachineInsights({
       </div>
 
       {error ? <ErrorDisplay title="Time Machine" error={error} /> : null}
+      {stalePrior && doc ? (
+        <p className="rounded border border-terminal-wait/30 bg-terminal-wait/5 px-2 py-1 text-[11px] text-terminal-wait">
+          Showing last successful artifact for {symbol}. New run failed or was interrupted — figures
+          are prior, not a fresh simulation.
+        </p>
+      ) : null}
 
       <SimVsHistory
         doc={doc}

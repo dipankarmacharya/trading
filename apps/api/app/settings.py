@@ -29,8 +29,15 @@ class Settings(BaseSettings):
     cors_origins: List[str] = Field(default_factory=_default_cors)
 
     paper_only: bool = Field(default=True)
-    # Refuse any broker HTTP even if credentials appear in the environment
+    # When True, optional Alpaca *paper* reads are allowed (never live).
+    # Order submission remains gated by allow_broker_submit (Phase 5.3).
     allow_broker_http: bool = Field(default=False)
+    # Phase 5.2: must stay False — no brokerage order POST/DELETE.
+    allow_broker_submit: bool = Field(default=False)
+    # mock | alpaca_paper | none
+    broker_provider: str = Field(default="mock")
+    mock_broker_cash: float = Field(default=100_000.0)
+    mock_broker_buying_power: float = Field(default=100_000.0)
 
     # Public exposure warning (surfaced in /api/health)
     public_ready: bool = Field(default=False)
@@ -38,13 +45,20 @@ class Settings(BaseSettings):
     @property
     def security_notes(self) -> list[str]:
         notes = [
-            "Phase 1 binds to localhost by default (127.0.0.1)",
+            "Binds to localhost by default (127.0.0.1)",
             "Not ready for public internet exposure without auth + TLS + deployment security",
-            "Paper trading only — no live brokerage connections",
+            "Paper trading only — live brokerage endpoints are rejected",
             "CORS restricted to configured local frontend origins",
+            "Phase 5.4: Local paper research workstation; mock SIMULATED execution enabled; Alpaca/real submit still disabled",
         ]
         if self.allow_broker_http:
-            notes.append("WARNING: allow_broker_http is True — unexpected for Phase 1")
+            notes.append(
+                "allow_broker_http=True — Alpaca paper reads permitted when provider=alpaca_paper"
+            )
+        if self.allow_broker_submit:
+            notes.append(
+                "WARNING: allow_broker_submit is True — real-provider submit must stay false"
+            )
         if self.host not in ("127.0.0.1", "localhost", "::1"):
             notes.append(
                 f"WARNING: host={self.host} is not loopback — do not expose without auth"

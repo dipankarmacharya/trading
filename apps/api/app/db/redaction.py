@@ -33,6 +33,10 @@ _SECRET_KEYS = frozenset(
         "private_key",
         "client_secret",
         "session_key",
+        "user_agent",
+        "useragent",
+        "sec_user_agent",
+        "secuseragent",
     }
 )
 
@@ -42,6 +46,7 @@ _SECRET_ENV_PREFIXES = (
     "AWS_",
     "OPENAI_",
     "ANTHROPIC_",
+    "SEC_USER_AGENT",
 )
 
 # Patterns in free text / argv blobs
@@ -66,11 +71,15 @@ def redact_text(value: str | None) -> str | None:
     for line in out.splitlines():
         stripped = line.strip()
         upper = stripped.upper()
-        if any(upper.startswith(p) for p in _SECRET_ENV_PREFIXES) and "=" in stripped:
-            key = stripped.split("=", 1)[0]
-            lines.append(f"{key}={_REDACTED}")
-        else:
-            lines.append(line)
+        if "=" in stripped:
+            key = stripped.split("=", 1)[0].strip()
+            key_u = key.upper()
+            if key_u == "SEC_USER_AGENT" or any(
+                key_u.startswith(p) for p in _SECRET_ENV_PREFIXES
+            ):
+                lines.append(f"{key}={_REDACTED}")
+                continue
+        lines.append(line)
     return "\n".join(lines)
 
 
@@ -113,6 +122,7 @@ def redact_argv(argv: list[str]) -> list[str]:
         "--secret",
         "--password",
         "--authorization",
+        "--user-agent",
     }
     out: list[str] = []
     skip_next = False

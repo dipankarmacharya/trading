@@ -101,6 +101,21 @@ class ChartApiTests(unittest.TestCase):
         bad_s = self.client.get("/api/charts/NOT A TICKER!!")
         self.assertEqual(bad_s.status_code, 400)
 
+    def test_offline_boolean_flag_rejected_clearly(self):
+        """Phase 5.5: offline=1 must not become 'no offline chart file 1'."""
+        for flag in ("1", "true", "yes"):
+            res = self.client.get("/api/charts/TSLA", params={"offline": flag})
+            self.assertEqual(res.status_code, 400, flag)
+            body = res.json()
+            msg = str(
+                (body.get("error") or {}).get("message")
+                or body.get("detail")
+                or body
+            )
+            self.assertIn("fixture", msg.lower())
+            self.assertNotIn("/Users/", msg)
+            self.assertNotRegex(msg, r"no offline chart file 1")
+
     def test_bad_range_for_interval(self):
         res = self.client.get("/api/charts/TSLA", params={"interval": "1m", "range": "60d"})
         self.assertEqual(res.status_code, 400)

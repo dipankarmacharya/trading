@@ -6,62 +6,57 @@ Paper-first trading research terminal built on
 | Path | Role |
 | --- | --- |
 | `TRADEROS_PLAN.md` | Implementation plan |
+| `TRADEROS_USER_GUIDE.md` | Beginner how-to (start, scan, tickets, mock broker) |
 | `TOOL_CONTRACTS.md` | Verified CLI contracts |
 | `ENGINE_SHA.txt` / `ENGINE_INTEGRITY.md` | Pinned engine integrity |
-| `ENGINE_HASH_INVESTIGATION.md` | Hash method notes |
+| `docs/BROKER_CONFIG.md` | Paper / mock broker configuration |
 | `engine/day-trader-skill/` | **Immutable** analysis engine (11 tools) |
-| `apps/api/` | FastAPI backend (**Phase 1 complete**) |
-| `apps/web/` | Next.js UI (Phase 2+) |
+| `apps/api/` | FastAPI backend |
+| `apps/web/` | Next.js dark terminal UI |
+| `scripts/dev-*.sh` | Local Mac start / stop / status |
 | `trader/` | Runtime workspace (gitignored) |
 
 ## Status
 
-- **Phase 1 backend:** complete (51 app tests / 315 upstream tests as of last verification)
-- **Phase 2.1 UI:** dashboard shell + Overview/Settings on live API — **done**
-- **Next:** Phase 2.2 scanner interactions
+**Phase 0–5.4 complete** — local paper research workstation with SIMULATED mock execution.
 
-**Not included yet:** Scanner forms, trade desks, Time Machine/news/tickets APIs, paper broker HTTP.
+- Phases 1–4: research pipeline, charts, Time Machine, news/analyst/alerts/congress
+- Phase 5.1–5.3.1: tickets, BrokerAdapter, mock fills/journal, hist account + OCO integrity
+- Phase 5.4: reliability, security, GUI polish, startup scripts, user guide
+
+**Not included:** live brokerage order placement, Alpaca paper submit, public deployment hardening.
 
 ## Start locally (Mac)
 
-**API**
-
 ```bash
-cd "/Users/dipan/TraderOS AI/apps/api"
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-PYTHONPATH=. python -m app
+chmod +x scripts/dev-start.sh scripts/dev-stop.sh scripts/dev-status.sh
+./scripts/dev-start.sh
+./scripts/dev-status.sh
 ```
 
-**Web (Phase 2.1)**
-
-```bash
-cd "/Users/dipan/TraderOS AI/apps/web"
-npm install
-npm run dev
-```
-
-- API: http://127.0.0.1:8000/docs  
 - UI: http://127.0.0.1:3000  
+- API: http://127.0.0.1:8000/docs  
 
-See `apps/api/README.md` and `apps/web/README.md`.
+Stop (TraderOS ports only): `./scripts/dev-stop.sh`
 
-**Not ready for public internet exposure** without authentication and deployment security.
+Manual fallback: see `apps/api/README.md` and `apps/web/README.md`.
+
+**Not ready for public internet exposure** without authentication and TLS.
 
 ## Verify
 
 ```bash
-# App suite
 cd apps/api && PYTHONPATH=. .venv/bin/python -m unittest discover -s tests -v
-
-# Full upstream engine suite (315 tests)
 cd engine/day-trader-skill && python3 -m unittest discover -s tests -v
+cd apps/web && npm run typecheck && npm run lint && npm run test:helpers && npm run build
 ```
+
+Engine pin: `85` files · `content_tree_sha256=919a9cf3…` (see `ENGINE_SHA.txt`).
 
 ## Do not
 
 - Edit algorithms under `engine/day-trader-skill/`
-- Invent indicator-voting strategies
-- Place live broker orders (no broker routes in Phase 1)
+- Invent indicator-voting strategies or prediction probabilities
+- Enable live / Alpaca paper order submission
 - Expose API keys to the frontend
 - Bind `0.0.0.0` without auth/TLS

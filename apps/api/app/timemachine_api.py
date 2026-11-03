@@ -33,9 +33,64 @@ DEFAULT_SEED = 19
 DEFAULT_WINDOW = 2
 MAX_REPLAYS = 10000
 MIN_REPLAYS = 1
+# Upstream timemachine.py: when --until is omitted, replays end at session close.
+ENGINE_DEFAULT_UNTIL = "16:00"
+# Upstream exit.py DEFAULTS["flat_by"] — documented for mapping only; we never invent it.
+EXIT_DEFAULT_FLAT_BY = "15:55"
 OFFLINE_FIXTURE = (
     "engine/day-trader-skill/tests/fixtures/trader-timemachine/TSLA-60d5m.json.gz"
 )
+
+
+def resolve_timemachine_cutoff(
+    *,
+    requested_until: Optional[str],
+    plan_flat_by: Optional[str],
+) -> dict[str, Any]:
+    """Resolve Time Machine cutoff without changing engine defaults.
+
+    Semantics (upstream):
+    - ``--until`` = clock when each MC replay stops; "neither" = still open then.
+    - Engine default when flag omitted: session close ``16:00``.
+    - Exit planner ``flat_by`` default: ``15:55`` (config / exit.py DEFAULTS).
+    - SKILL.md: pass ``--until`` from plan flat_by so "neither" matches the exit.
+
+    Priority: explicit request → plan flat_by → engine default (omit flag).
+    """
+    req = (str(requested_until).strip() if requested_until is not None else "") or None
+    plan = (str(plan_flat_by).strip() if plan_flat_by is not None else "") or None
+    if req:
+        return {
+            "engine_default": ENGINE_DEFAULT_UNTIL,
+            "exit_default_flat_by": EXIT_DEFAULT_FLAT_BY,
+            "plan_flat_by": plan,
+            "requested_until": req,
+            "effective_until": req,
+            "argv_passes_until": True,
+            "source": "explicit",
+            "note": "Caller --until overrides plan flat_by and engine default 16:00",
+        }
+    if plan:
+        return {
+            "engine_default": ENGINE_DEFAULT_UNTIL,
+            "exit_default_flat_by": EXIT_DEFAULT_FLAT_BY,
+            "plan_flat_by": plan,
+            "requested_until": None,
+            "effective_until": plan,
+            "argv_passes_until": True,
+            "source": "plan_flat_by",
+            "note": "Mapped plan flat_by → --until so neither matches exit flat-by (SKILL)",
+        }
+    return {
+        "engine_default": ENGINE_DEFAULT_UNTIL,
+        "exit_default_flat_by": EXIT_DEFAULT_FLAT_BY,
+        "plan_flat_by": None,
+        "requested_until": None,
+        "effective_until": ENGINE_DEFAULT_UNTIL,
+        "argv_passes_until": False,
+        "source": "engine_default",
+        "note": "No --until flag; timemachine.py uses session close 16:00",
+    }
 
 
 def _utc_now() -> str:
@@ -147,6 +202,9 @@ def validate_and_normalize_options(
         if body.get(key) is not None and str(body.get(key)).strip():
             opts[key] = str(body[key]).strip()
 
+    # Capture caller-requested until before plan flat_by mapping.
+    requested_until = opts.get("until")
+
     for key in ("entry", "stop", "target"):
         if body.get(key) is not None:
             try:
@@ -252,6 +310,14 @@ def validate_and_normalize_options(
             if not opts.get("until") and plan_doc.get("flat_by"):
                 opts["until"] = str(plan_doc["flat_by"])
 
+            plan_flat_by = (
+                str(plan_doc["flat_by"]).strip() if plan_doc.get("flat_by") is not None else None
+            ) or None
+            opts["_cutoff"] = resolve_timemachine_cutoff(
+                requested_until=requested_until,
+                plan_flat_by=plan_flat_by,
+            )
+
             # Upstream normalize_plan requires entry_time or entry_bar. Some exit writes leave
             # entry_time null — recover only from request or matching entry.json (never invent).
             entry_time = opts.get("entry_time") or plan_doc.get("entry_time")
@@ -317,6 +383,12 @@ def validate_and_normalize_options(
             status_code=400,
         )
 
+    if "_cutoff" not in opts:
+        opts["_cutoff"] = resolve_timemachine_cutoff(
+            requested_until=requested_until,
+            plan_flat_by=None,
+        )
+
     return opts
 
 
@@ -371,6 +443,14 @@ def _envelope(
                 "seed": mc.get("seed"),
                 "window": mc.get("window"),
                 "until": mc.get("until"),
+                "cutoff": {
+                    "engine_default": ENGINE_DEFAULT_UNTIL,
+                    "exit_default_flat_by": EXIT_DEFAULT_FLAT_BY,
+                    "effective_executed": mc.get("until"),
+                    "note": (
+                        "mc.until is the clock actually used by timemachine.py for this run"
+                    ),
+                },
                 "source": upstream.get("source"),
                 "offline": opts.get("offline"),
                 "plan": opts.get("plan"),
@@ -441,6 +521,7 @@ def enqueue_timemachine(body: dict[str, Any], *, root: Path | None = None) -> Jo
     root = (root or repo_root()).resolve()
     opts = validate_and_normalize_options(body, root=root)
     timeout_sec = float(opts.pop("timeout_sec", 300.0))
+    cutoff = opts.pop("_cutoff", None)
     argv = build_timemachine_argv(opts)
     input_fp = _fingerprint({"tool": "timemachine", "argv": argv})
 
@@ -453,7 +534,8 @@ def enqueue_timemachine(body: dict[str, Any], *, root: Path | None = None) -> Jo
 
     request = {
         "argv": argv,
-        "options": {k: v for k, v in opts.items() if v is not None},
+        "options": {k: v for k, v in opts.items() if v is not None and not str(k).startswith("_")},
+        "cutoff": cutoff,
         "timeout_sec": timeout_sec,
         "input_fingerprint": input_fp,
     }
@@ -601,6 +683,17 @@ def load_latest_timemachine(*, root: Path | None = None, symbol: Optional[str] =
                 "created_at": doc.get("created_at"),
                 "seed": mc.get("seed"),
                 "replays": mc.get("replays"),
+                "until_effective": mc.get("until"),
+                "cutoff": {
+                    "engine_default": ENGINE_DEFAULT_UNTIL,
+                    "exit_default_flat_by": EXIT_DEFAULT_FLAT_BY,
+                    "plan_flat_by": plan.get("flat_by"),
+                    "effective_executed": mc.get("until"),
+                    "note": (
+                        "Effective until comes from the saved mc block; "
+                        "engine default is 16:00 when --until was omitted at run time"
+                    ),
+                },
             },
             "unconfirmed": [
                 "Artifact may be stale relative to the current plan — re-run after plan changes",

@@ -21,10 +21,37 @@ from .lock import WorkspaceLock
 from .paths import TOOL_SCRIPTS, engine_dir, list_skills, read_engine_sha, repo_root
 from .scanner import ScannerAPIError, enqueue_scanner, load_watchlist
 from .schemas import (
+    AlertsAddRequest,
+    AlertsCheckRequest,
+    AlertsClockRequest,
+    AlertsQuoteRequest,
+    AlertsResetRequest,
+    AnalystResearchRequest,
+    CongressFetchRequest,
+    CongressImportTextRequest,
+    CongressNewRequest,
+    CongressParseRequest,
+    CongressResearchRequest,
+    BrokerPreviewRequest,
+    MockBrokerCancelRequest,
+    MockBrokerFillRequest,
+    MockBrokerPreviewRequest,
+    MockBrokerSubmitRequest,
+    TicketsApproveRequest,
+    TicketsDeclineRequest,
+    TicketsFillRequest,
+    TicketsFlattenRequest,
+    TicketsHistoricalApproveRequest,
+    TicketsHistoricalPrepareRequest,
+    TicketsHistoricalShowRequest,
+    TicketsLogRequest,
+    TicketsResultRequest,
+    TicketsShowRequest,
     BudgetSizeRequest,
     DailyScanRequest,
     EntryCheckRequest,
     ExitPlanRequest,
+    NewsCheckRequest,
     OrbScanRequest,
     RiskCheckRequest,
     TimeMachineRunRequest,
@@ -35,14 +62,72 @@ from .security import assert_paper_only, sanitize_public_payload
 from .settings import get_settings
 from .tool_runner import ToolRunner, ToolRunnerError
 from .charts import get_chart
+from .alerts_api import (
+    alerts_add,
+    alerts_check,
+    alerts_clock,
+    alerts_quote,
+    alerts_reset,
+    load_alerts,
+    load_alerts_history,
+    load_latest_check,
+)
+from .congress_api import (
+    congress_fetch,
+    congress_new,
+    congress_parse,
+    congress_research,
+    import_ptr_text,
+    load_congress_history,
+    load_latest_congress,
+)
+from .tickets_api import (
+    tickets_approve,
+    tickets_decline,
+    tickets_fill,
+    tickets_flatten,
+    tickets_historical_approve,
+    tickets_historical_prepare,
+    tickets_historical_show,
+    tickets_history,
+    tickets_log,
+    tickets_result,
+    tickets_show,
+)
+from .broker.service import (
+    broker_account,
+    broker_app_orders,
+    broker_cancel_disabled,
+    broker_order,
+    broker_orders,
+    broker_positions,
+    broker_preview,
+    broker_status,
+    broker_submit_disabled,
+)
+from .broker.mock_execution import (
+    mock_account,
+    mock_cancel,
+    mock_list,
+    mock_preview,
+    mock_simulate_fill,
+    mock_submit,
+)
+from .analyst_api import analyst_research, load_latest_analyst
+from .local_env import load_local_env, sec_user_agent_configured, sec_user_agent_source
+from .news_api import load_latest_news, news_check
 from .timemachine_api import enqueue_timemachine, load_latest_timemachine
 from .trade import budget_size, entry_check, exit_plan, get_plan, risk_check
 from .workspace import ensure_workspace
+
+# Prefer gitignored .env SEC_USER_AGENT before any tool subprocess inherits os.environ.
+load_local_env()
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     root = repo_root()
+    load_local_env()
     settings = get_settings()
     ensure_workspace(root, force_paper=True, create_config=True)
     assert_paper_only(root)
@@ -125,12 +210,16 @@ def health() -> dict[str, Any]:
     active = JOB_QUEUE.active_scanner_job()
     db = get_db(root)
     db_ok = db.path.is_file()
-    paper_ok = ws.paper is True and settings.paper_only and not settings.allow_broker_http
+    paper_ok = (
+        ws.paper is True
+        and settings.paper_only
+        and not settings.allow_broker_submit
+    )
     ok = eng.is_dir() and len(skills) == 11 and ws.config_exists and paper_ok and db_ok
     return {
         "ok": ok,
         "service": "traderos-api",
-        "phase": 1,
+        "phase": 5.4,
         "phase1_step": 5,
         "paper_default": True,
         "engine_path": str(eng),
@@ -153,11 +242,18 @@ def health() -> dict[str, Any]:
         "security": {
             "paper_only": settings.paper_only,
             "allow_broker_http": settings.allow_broker_http,
-            "broker_routes": False,
+            "allow_broker_submit": settings.allow_broker_submit,
+            "broker_provider": settings.broker_provider,
+            "broker_routes": True,
+            "broker_submit_routes": False,
+            "mock_execution_routes": True,
             "public_ready": settings.public_ready,
             "bind_host_default": settings.host,
             "cors_origins": list(settings.cors_origins),
             "notes": settings.security_notes,
+            # Boolean / source label only — never the contact string.
+            "sec_user_agent_configured": sec_user_agent_configured(),
+            "sec_user_agent_source": sec_user_agent_source(),
         },
         "active_scanner_job_id": active.id if active else None,
         "note": (
@@ -486,6 +582,565 @@ def api_timemachine_latest(symbol: Optional[str] = Query(default=None)) -> dict[
         return load_latest_timemachine(symbol=symbol)
     except ToolAPIError as exc:
         raise _http_tool_error(exc, "timemachine latest read rejected or failed") from exc
+
+
+# --- Phase 4.1: News & catalysts --------------------------------------------------
+
+@app.post("/api/news/check")
+def api_news_check(body: Optional[NewsCheckRequest] = None) -> dict[str, Any]:
+    body = body or NewsCheckRequest()
+    try:
+        return news_check(request_to_options(body))
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "news check rejected or failed") from exc
+
+
+@app.post("/api/news/research")
+def api_news_research(body: Optional[NewsCheckRequest] = None) -> dict[str, Any]:
+    """Alias for /api/news/check — same original news.py wrap."""
+    return api_news_check(body)
+
+
+@app.get("/api/news/latest")
+def api_news_latest(symbol: Optional[str] = Query(default=None)) -> dict[str, Any]:
+    try:
+        return load_latest_news(symbol=symbol)
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "news latest read rejected or failed") from exc
+
+
+# --- Phase 4.2: Company Analyst ---------------------------------------------------
+
+@app.post("/api/analyst/research")
+def api_analyst_research(body: AnalystResearchRequest) -> dict[str, Any]:
+    try:
+        return analyst_research(request_to_options(body))
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "analyst research rejected or failed") from exc
+
+
+@app.get("/api/analyst/latest")
+def api_analyst_latest(symbol: Optional[str] = Query(default=None)) -> dict[str, Any]:
+    try:
+        return load_latest_analyst(symbol=symbol)
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "analyst latest read rejected or failed") from exc
+
+
+@app.get("/api/analyst/{symbol}")
+def api_analyst_symbol(symbol: str) -> dict[str, Any]:
+    """Convenience: research one symbol (same as POST /api/analyst/research)."""
+    try:
+        return analyst_research({"symbol": symbol, "persist": True})
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "analyst research rejected or failed") from exc
+
+
+# --- Phase 4.3: Alerts (manual check only — no continuous monitor) ----------------
+
+@app.get("/api/alerts")
+def api_alerts_list(symbol: Optional[str] = Query(default=None)) -> dict[str, Any]:
+    try:
+        return load_alerts(symbol=symbol)
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "alerts list rejected or failed") from exc
+
+
+@app.post("/api/alerts")
+def api_alerts_add(body: AlertsAddRequest) -> dict[str, Any]:
+    try:
+        return alerts_add(request_to_options(body))
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "alerts add rejected or failed") from exc
+
+
+@app.post("/api/alerts/from-plan")
+def api_alerts_from_plan(body: Optional[AlertsAddRequest] = None) -> dict[str, Any]:
+    opts = request_to_options(body) if body else {}
+    opts["from_plan"] = True
+    try:
+        return alerts_add(opts)
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "alerts from-plan rejected or failed") from exc
+
+
+@app.post("/api/alerts/check")
+def api_alerts_check(body: Optional[AlertsCheckRequest] = None) -> dict[str, Any]:
+    try:
+        return alerts_check(request_to_options(body) if body else {})
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "alerts check rejected or failed") from exc
+
+
+@app.post("/api/alerts/reset")
+def api_alerts_reset(body: AlertsResetRequest) -> dict[str, Any]:
+    try:
+        return alerts_reset(request_to_options(body))
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "alerts reset rejected or failed") from exc
+
+
+@app.get("/api/alerts/history")
+def api_alerts_history(symbol: Optional[str] = Query(default=None)) -> dict[str, Any]:
+    try:
+        return load_alerts_history(symbol=symbol)
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "alerts history rejected or failed") from exc
+
+
+@app.get("/api/alerts/check/latest")
+def api_alerts_check_latest(symbol: Optional[str] = Query(default=None)) -> dict[str, Any]:
+    try:
+        return load_latest_check(symbol=symbol)
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "alerts check latest rejected or failed") from exc
+
+
+@app.get("/api/alerts/clock")
+def api_alerts_clock_get(now: Optional[str] = Query(default=None)) -> dict[str, Any]:
+    try:
+        return alerts_clock({"now": now} if now else {})
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "alerts clock rejected or failed") from exc
+
+
+@app.post("/api/alerts/clock")
+def api_alerts_clock_post(body: Optional[AlertsClockRequest] = None) -> dict[str, Any]:
+    try:
+        return alerts_clock(request_to_options(body) if body else {})
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "alerts clock rejected or failed") from exc
+
+
+@app.post("/api/alerts/quote")
+def api_alerts_quote(body: AlertsQuoteRequest) -> dict[str, Any]:
+    try:
+        return alerts_quote(request_to_options(body))
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "alerts quote rejected or failed") from exc
+
+
+# --- Phase 4.4: Congressional Disclosures (House Clerk PTRs) ----------------------
+
+@app.post("/api/congress/research")
+def api_congress_research(body: CongressResearchRequest) -> dict[str, Any]:
+    try:
+        return congress_research(request_to_options(body))
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "congress research rejected or failed") from exc
+
+
+@app.post("/api/congress/new")
+def api_congress_new(body: Optional[CongressNewRequest] = None) -> dict[str, Any]:
+    try:
+        return congress_new(request_to_options(body) if body else {})
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "congress new rejected or failed") from exc
+
+
+@app.post("/api/congress/parse")
+def api_congress_parse(body: CongressParseRequest) -> dict[str, Any]:
+    try:
+        return congress_parse(request_to_options(body))
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "congress parse rejected or failed") from exc
+
+
+@app.post("/api/congress/fetch")
+def api_congress_fetch(body: CongressFetchRequest) -> dict[str, Any]:
+    try:
+        return congress_fetch(request_to_options(body))
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "congress fetch rejected or failed") from exc
+
+
+@app.post("/api/congress/import-text")
+def api_congress_import_text(body: CongressImportTextRequest) -> dict[str, Any]:
+    try:
+        return import_ptr_text(request_to_options(body))
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "congress import-text rejected or failed") from exc
+
+
+@app.get("/api/congress/latest")
+def api_congress_latest(symbol: Optional[str] = Query(default=None)) -> dict[str, Any]:
+    try:
+        return load_latest_congress(symbol=symbol)
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "congress latest rejected or failed") from exc
+
+
+@app.get("/api/congress/history")
+def api_congress_history(symbol: Optional[str] = Query(default=None)) -> dict[str, Any]:
+    try:
+        return load_congress_history(symbol=symbol)
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "congress history rejected or failed") from exc
+
+
+# --- Phase 5.1: Paper tickets (ticket.py — no broker HTTP) ------------------------
+
+@app.get("/api/tickets")
+def api_tickets_get(
+    symbol: Optional[str] = Query(default=None),
+    index: Optional[int] = Query(default=None, ge=1, le=100),
+    now: Optional[str] = Query(default=None),
+    today: Optional[str] = Query(default=None),
+) -> dict[str, Any]:
+    try:
+        return tickets_show(
+            {
+                "symbol": symbol,
+                "index": index,
+                "now": now,
+                "today": today,
+                "persist": True,
+            }
+        )
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "tickets show rejected or failed") from exc
+
+
+@app.post("/api/tickets/preview")
+def api_tickets_preview(body: Optional[TicketsShowRequest] = None) -> dict[str, Any]:
+    try:
+        opts = request_to_options(body) if body else {}
+        opts["persist"] = opts.get("persist", True)
+        return tickets_show(opts)
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "tickets preview rejected or failed") from exc
+
+
+@app.post("/api/tickets/approve")
+def api_tickets_approve(body: TicketsApproveRequest) -> dict[str, Any]:
+    try:
+        return tickets_approve(request_to_options(body))
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "tickets approve rejected or failed") from exc
+
+
+@app.post("/api/tickets/historical/prepare")
+def api_tickets_historical_prepare(
+    body: Optional[TicketsHistoricalPrepareRequest] = None,
+) -> dict[str, Any]:
+    """Isolated HISTORICAL SIMULATION risk+ticket prepare — never touches production ledgers."""
+    try:
+        return tickets_historical_prepare(request_to_options(body) if body else {})
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "historical tickets prepare rejected or failed") from exc
+
+
+@app.post("/api/tickets/historical/show")
+def api_tickets_historical_show(
+    body: Optional[TicketsHistoricalShowRequest] = None,
+) -> dict[str, Any]:
+    try:
+        return tickets_historical_show(request_to_options(body) if body else {})
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "historical tickets show rejected or failed") from exc
+
+
+@app.post("/api/tickets/historical/approve")
+def api_tickets_historical_approve(body: TicketsHistoricalApproveRequest) -> dict[str, Any]:
+    """Explicit typed yes into trader/state/historical_simulation/broker.json only."""
+    try:
+        return tickets_historical_approve(request_to_options(body))
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "historical tickets approve rejected or failed") from exc
+
+
+@app.post("/api/tickets/decline")
+def api_tickets_decline(body: TicketsDeclineRequest) -> dict[str, Any]:
+    try:
+        return tickets_decline(request_to_options(body))
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "tickets decline rejected or failed") from exc
+
+
+@app.post("/api/tickets/cancel")
+def api_tickets_cancel(body: TicketsDeclineRequest) -> dict[str, Any]:
+    """Alias of decline — ticket.py has no live cancel_order command."""
+    try:
+        return tickets_decline(request_to_options(body))
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "tickets cancel/decline rejected or failed") from exc
+
+
+@app.post("/api/tickets/flatten")
+def api_tickets_flatten(body: TicketsFlattenRequest) -> dict[str, Any]:
+    try:
+        return tickets_flatten(request_to_options(body))
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "tickets flatten rejected or failed") from exc
+
+
+@app.post("/api/tickets/result")
+def api_tickets_result(body: TicketsResultRequest) -> dict[str, Any]:
+    try:
+        return tickets_result(request_to_options(body))
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "tickets result rejected or failed") from exc
+
+
+@app.post("/api/tickets/fill")
+def api_tickets_fill(body: TicketsFillRequest) -> dict[str, Any]:
+    try:
+        return tickets_fill(request_to_options(body))
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "tickets fill rejected or failed") from exc
+
+
+@app.get("/api/tickets/log")
+def api_tickets_log_get(
+    all: bool = Query(default=False),
+    now: Optional[str] = Query(default=None),
+    today: Optional[str] = Query(default=None),
+) -> dict[str, Any]:
+    try:
+        return tickets_log({"all": all, "now": now, "today": today})
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "tickets log rejected or failed") from exc
+
+
+@app.post("/api/tickets/log")
+def api_tickets_log_post(body: Optional[TicketsLogRequest] = None) -> dict[str, Any]:
+    try:
+        return tickets_log(request_to_options(body) if body else {})
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "tickets log rejected or failed") from exc
+
+
+@app.get("/api/tickets/history")
+def api_tickets_history(symbol: Optional[str] = Query(default=None)) -> dict[str, Any]:
+    try:
+        return tickets_history(symbol=symbol)
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "tickets history rejected or failed") from exc
+
+
+# --- Phase 5.2: Paper BrokerAdapter (reads + preview; submit disabled) ------------
+
+@app.get("/api/broker/status")
+def api_broker_status() -> dict[str, Any]:
+    try:
+        return broker_status()
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "broker status rejected or failed") from exc
+
+
+@app.get("/api/broker/account")
+def api_broker_account() -> dict[str, Any]:
+    try:
+        return broker_account()
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "broker account rejected or failed") from exc
+
+
+@app.get("/api/broker/orders")
+def api_broker_orders(
+    status: str = Query(default="open"),
+    limit: int = Query(default=50, ge=1, le=500),
+    symbol: Optional[str] = Query(default=None),
+) -> dict[str, Any]:
+    try:
+        return broker_orders(status=status, limit=limit, symbol=symbol)
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "broker orders rejected or failed") from exc
+
+
+@app.get("/api/broker/orders/{order_id}")
+def api_broker_order(order_id: str) -> dict[str, Any]:
+    try:
+        return broker_order(order_id)
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "broker order rejected or failed") from exc
+
+
+@app.get("/api/broker/positions")
+def api_broker_positions(symbol: Optional[str] = Query(default=None)) -> dict[str, Any]:
+    try:
+        return broker_positions(symbol=symbol)
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "broker positions rejected or failed") from exc
+
+
+@app.get("/api/broker/app-orders")
+def api_broker_app_orders(symbol: Optional[str] = Query(default=None)) -> dict[str, Any]:
+    try:
+        return broker_app_orders(symbol=symbol)
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "broker app-orders rejected or failed") from exc
+
+
+@app.post("/api/broker/preview")
+def api_broker_preview(body: Optional[BrokerPreviewRequest] = None) -> dict[str, Any]:
+    try:
+        return broker_preview(request_to_options(body) if body else {})
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "broker preview rejected or failed") from exc
+
+
+@app.post("/api/broker/submit")
+def api_broker_submit() -> dict[str, Any]:
+    """Real/generic provider submit — always disabled. Use /api/broker/mock/submit."""
+    try:
+        return broker_submit_disabled()
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "broker submit disabled") from exc
+
+
+@app.post("/api/broker/cancel")
+def api_broker_cancel() -> dict[str, Any]:
+    """Real/generic provider cancel — always disabled. Use /api/broker/mock/.../cancel."""
+    try:
+        return broker_cancel_disabled()
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "broker cancel disabled") from exc
+
+
+# --- Phase 5.3: Mock SIMULATED execution (mock provider only) ---------------------
+
+@app.get("/api/broker/mock/account")
+def api_broker_mock_account(
+    historical_simulation: bool = Query(default=False),
+) -> dict[str, Any]:
+    """SIMULATED account from live or historical mock ledger (Phase 5.3.1)."""
+    try:
+        return mock_account({"historical_simulation": historical_simulation})
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "mock broker account rejected or failed") from exc
+
+
+@app.post("/api/broker/mock/preview")
+def api_broker_mock_preview(body: Optional[MockBrokerPreviewRequest] = None) -> dict[str, Any]:
+    try:
+        return mock_preview(request_to_options(body) if body else {})
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "mock preview rejected or failed") from exc
+
+
+@app.post("/api/broker/mock/submit")
+def api_broker_mock_submit(body: MockBrokerSubmitRequest) -> dict[str, Any]:
+    try:
+        return mock_submit(request_to_options(body))
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "mock submit rejected or failed") from exc
+
+
+@app.post("/api/broker/mock/orders/{order_id}/cancel")
+def api_broker_mock_cancel(order_id: str, body: Optional[MockBrokerCancelRequest] = None) -> dict[str, Any]:
+    try:
+        return mock_cancel(order_id, request_to_options(body) if body else {})
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "mock cancel rejected or failed") from exc
+
+
+@app.post("/api/broker/mock/orders/{order_id}/simulate-fill")
+def api_broker_mock_fill(order_id: str, body: Optional[MockBrokerFillRequest] = None) -> dict[str, Any]:
+    try:
+        return mock_simulate_fill(order_id, request_to_options(body) if body else {})
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "mock simulate-fill rejected or failed") from exc
+
+
+@app.get("/api/broker/mock/orders")
+def api_broker_mock_orders(
+    status: str = Query(default="all"),
+    limit: int = Query(default=50, ge=1, le=500),
+    symbol: Optional[str] = Query(default=None),
+    historical_simulation: bool = Query(default=False),
+) -> dict[str, Any]:
+    try:
+        return mock_list(
+            "orders",
+            {
+                "status": status,
+                "limit": limit,
+                "symbol": symbol,
+                "historical_simulation": historical_simulation,
+            },
+        )
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "mock orders rejected or failed") from exc
+
+
+@app.get("/api/broker/mock/orders/{order_id}")
+def api_broker_mock_order(
+    order_id: str,
+    historical_simulation: bool = Query(default=False),
+) -> dict[str, Any]:
+    try:
+        from .broker.mock_execution import get_mock_broker
+        from .paths import repo_root as _rr
+        from .security import assert_paper_only as _apo
+
+        root = _rr()
+        _apo(root)
+        broker = get_mock_broker(root=root, historical=historical_simulation)
+        order = broker.get_order(order_id)
+        return sanitize_public_payload(
+            {
+                "status": "ok",
+                "label": "HISTORICAL SIMULATION" if historical_simulation else "SIMULATED",
+                "order": order.to_public(),
+            }
+        )
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "mock order rejected or failed") from exc
+
+
+@app.get("/api/broker/mock/fills")
+def api_broker_mock_fills(
+    symbol: Optional[str] = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+    historical_simulation: bool = Query(default=False),
+) -> dict[str, Any]:
+    try:
+        return mock_list(
+            "fills",
+            {"symbol": symbol, "limit": limit, "historical_simulation": historical_simulation},
+        )
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "mock fills rejected or failed") from exc
+
+
+@app.get("/api/broker/mock/positions")
+def api_broker_mock_positions(
+    symbol: Optional[str] = Query(default=None),
+    historical_simulation: bool = Query(default=False),
+) -> dict[str, Any]:
+    try:
+        return mock_list(
+            "positions",
+            {"symbol": symbol, "historical_simulation": historical_simulation},
+        )
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "mock positions rejected or failed") from exc
+
+
+@app.get("/api/broker/mock/journal")
+def api_broker_mock_journal(
+    symbol: Optional[str] = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+    historical_simulation: bool = Query(default=False),
+) -> dict[str, Any]:
+    try:
+        return mock_list(
+            "journal",
+            {"symbol": symbol, "limit": limit, "historical_simulation": historical_simulation},
+        )
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "mock journal rejected or failed") from exc
+
+
+@app.get("/api/broker/mock/reconcile")
+def api_broker_mock_reconcile(
+    historical_simulation: bool = Query(default=False),
+) -> dict[str, Any]:
+    try:
+        return mock_list("reconcile", {"historical_simulation": historical_simulation})
+    except ToolAPIError as exc:
+        raise _http_tool_error(exc, "mock reconcile rejected or failed") from exc
 
 
 # --- Phase 1 Step 4: history ------------------------------------------------------

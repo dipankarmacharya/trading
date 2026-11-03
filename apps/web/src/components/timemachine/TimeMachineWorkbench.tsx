@@ -25,6 +25,12 @@ import {
   TM_OFFLINE_NOW,
   TM_STOP_RULES,
 } from "@/lib/timemachine/constants";
+import {
+  ENGINE_DEFAULT_UNTIL,
+  EXIT_DEFAULT_FLAT_BY,
+  formatCutoffLabel,
+  resolveTimemachineCutoff,
+} from "@/lib/timemachine/cutoff";
 
 function normalizeSymbol(raw: string): string {
   return raw.trim().toUpperCase().replace(/[^A-Z.]/g, "");
@@ -287,8 +293,13 @@ export function TimeMachineWorkbench({ initialSymbol }: { initialSymbol?: string
           <Field label="Window (± bars)">
             <input className="field" type="number" min={0} max={20} value={windowBars} onChange={(e) => setWindowBars(e.target.value)} />
           </Field>
-          <Field label="Until (flat-by)">
-            <input className="field" value={until} placeholder="e.g. 15:55" onChange={(e) => setUntil(e.target.value)} />
+          <Field label="Until (--until clock)">
+            <input
+              className="field"
+              value={until}
+              placeholder="blank → plan flat_by, else engine 16:00"
+              onChange={(e) => setUntil(e.target.value)}
+            />
           </Field>
           <Field label="Entry time (if plan lacks clock)">
             <input
@@ -314,6 +325,18 @@ export function TimeMachineWorkbench({ initialSymbol }: { initialSymbol?: string
             </Field>
           ) : null}
         </div>
+
+        <p className="mt-2 font-mono text-[10px] text-terminal-muted">
+          Cutoff:{" "}
+          {formatCutoffLabel(
+            resolveTimemachineCutoff({
+              requestedUntil: until || null,
+              planFlatBy: plan?.flat_by ? String(plan.flat_by) : null,
+            }),
+          )}
+          . Engine default {ENGINE_DEFAULT_UNTIL}; exit flat_by default {EXIT_DEFAULT_FLAT_BY}.
+          Blank Until uses plan flat_by via the API (SKILL), else session close.
+        </p>
 
         <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-terminal-muted">
           <label className="flex items-center gap-2">

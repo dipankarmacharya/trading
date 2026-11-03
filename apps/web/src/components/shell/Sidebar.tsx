@@ -2,10 +2,21 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 import { StatusBadge, availabilityTone } from "@/components/ui/StatusBadge";
 import { APP_NAME, APP_PHASE } from "@/lib/config";
 import { NAV_ITEMS, availabilityLabel } from "@/lib/nav";
 
+/**
+ * Active-route highlight is mount-gated.
+ *
+ * Root cause of the Sidebar hydration warning: `usePathname()` can disagree
+ * between the static/SSR markup for the shared root layout and the first client
+ * paint (null/empty vs real path). Applying `bg-white/[0.06]` / pass-tone short
+ * codes from pathname on both trees produced mismatched classNames under
+ * Sidebar. Server + first client paint use a neutral (inactive) style; after
+ * mount we apply the real active state.
+ */
 export function Sidebar({
   open,
   onClose,
@@ -14,6 +25,11 @@ export function Sidebar({
   onClose: () => void;
 }) {
   const pathname = usePathname();
+  const [navReady, setNavReady] = useState(false);
+
+  useEffect(() => {
+    setNavReady(true);
+  }, []);
 
   return (
     <>
@@ -44,43 +60,66 @@ export function Sidebar({
         </div>
 
         <nav className="flex-1 overflow-y-auto px-2 py-3" aria-label="Primary">
-          <ul className="space-y-0.5">
-            {NAV_ITEMS.map((item) => {
-              const active =
-                item.href === "/"
-                  ? pathname === "/"
-                  : pathname === item.href || pathname.startsWith(`${item.href}/`);
-              return (
+          {/*
+            Render nav only after mount. Next.js <Link> can auto-mark aria-current
+            from the URL during SSR/hydration, which disagrees with first client paint
+            and caused recurring hydration warnings (Phase 5.4).
+          */}
+          {!navReady ? (
+            <ul className="space-y-0.5" aria-hidden>
+              {NAV_ITEMS.map((item) => (
                 <li key={item.href}>
-                  <Link
-                    href={item.href}
-                    onClick={onClose}
-                    className={`group flex items-center gap-2 rounded px-2.5 py-2 text-sm transition-colors ${
-                      active
-                        ? "bg-white/[0.06] text-terminal-text"
-                        : "text-terminal-muted hover:bg-white/[0.03] hover:text-terminal-text"
-                    }`}
-                  >
-                    <span
-                      className={`w-6 shrink-0 font-mono text-[10px] ${
-                        active ? "text-terminal-pass" : "text-terminal-muted"
+                  <span className="flex items-center gap-2 rounded px-2.5 py-2 text-sm text-terminal-muted">
+                    <span className="w-6 shrink-0 font-mono text-[10px]">{item.short}</span>
+                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <ul className="space-y-0.5">
+              {NAV_ITEMS.map((item) => {
+                const path = pathname || "";
+                const active =
+                  item.href === "/"
+                    ? path === "/"
+                    : path === item.href || path.startsWith(`${item.href}/`);
+                const availability = availabilityLabel(item.availability);
+                const badgeText =
+                  availability === "Live"
+                    ? "Live"
+                    : availability === "API ready"
+                      ? "API"
+                      : "Soon";
+                return (
+                  <li key={item.href}>
+                    <Link
+                      href={item.href}
+                      onClick={onClose}
+                      aria-current={active ? "page" : undefined}
+                      className={`group flex items-center gap-2 rounded px-2.5 py-2 text-sm transition-colors ${
+                        active
+                          ? "bg-white/[0.06] text-terminal-text"
+                          : "text-terminal-muted hover:bg-white/[0.03] hover:text-terminal-text"
                       }`}
                     >
-                      {item.short}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                    <StatusBadge tone={availabilityTone(item.availability)}>
-                      {availabilityLabel(item.availability) === "Live"
-                        ? "Live"
-                        : availabilityLabel(item.availability) === "API ready"
-                          ? "API"
-                          : "Soon"}
-                    </StatusBadge>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
+                      <span
+                        className={`w-6 shrink-0 font-mono text-[10px] ${
+                          active ? "text-terminal-pass" : "text-terminal-muted"
+                        }`}
+                      >
+                        {item.short}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                      <StatusBadge tone={availabilityTone(item.availability)}>
+                        {badgeText}
+                      </StatusBadge>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </nav>
 
         <div className="border-t border-terminal-border px-4 py-3 font-mono text-[10px] leading-relaxed text-terminal-muted">

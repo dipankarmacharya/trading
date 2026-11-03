@@ -97,7 +97,10 @@ class SecurityBoundaryTests(unittest.TestCase):
         sec = body["security"]
         self.assertTrue(sec["paper_only"])
         self.assertFalse(sec["allow_broker_http"])
-        self.assertFalse(sec["broker_routes"])
+        self.assertFalse(sec["allow_broker_submit"])
+        # Phase 5.2 exposes read/preview broker routes; submit stays off
+        self.assertTrue(sec["broker_routes"])
+        self.assertFalse(sec["broker_submit_routes"])
         self.assertFalse(sec["public_ready"])
         self.assertEqual(sec["bind_host_default"], "127.0.0.1")
         self.assertIn("http://localhost:3000", sec["cors_origins"])
@@ -186,6 +189,9 @@ class SecurityBoundaryTests(unittest.TestCase):
         ):
             res = self.client.post(path, json={})
             self.assertEqual(res.status_code, 404, path)
+        # Phase 5.2: submit/cancel exist but are hard-disabled
+        self.assertEqual(self.client.post("/api/broker/submit", json={}).status_code, 403)
+        self.assertEqual(self.client.post("/api/broker/cancel", json={}).status_code, 403)
 
     def test_concurrent_lock_does_not_corrupt_workspace(self):
         from app.lock import WorkspaceLock, WorkspaceLockError

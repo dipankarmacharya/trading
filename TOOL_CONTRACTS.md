@@ -72,10 +72,16 @@ Machine-readable mode: use `--json` **only where listed**. Prefer capturing **ex
 **No subcommands.** Flat CLI.
 
 - **Args:** `--tickers *`; `--portfolio`; `--watchlist`; `--plan`; `--state`; `--hours` (48); `--all`; `--forms` (`8-K`); `--no-sec`; `--no-moves`; `--move-pct`; `--user-agent`; `--config`; `--offline DIR`; `--now`; `--dry-run`; `--json`
-- **Writes:** `trader/state/news.json` unless `--dry-run`
-- **Exit:** `0` if any **new** item shown; `1` if nothing new; `2` if no tickers
+- **Writes:** `trader/state/news.json` unless `--dry-run` (seen fingerprints + CIK cache, 30-day prune). Does **not** write headline payloads.
+- **Exit:** `0` if any **new** item shown; `1` if nothing new (empty window or all already seen — **not** a hard failure); `2` if no tickers
 - **No** `--write`, `--no-write`
 - SEC skipped (with note) if no user-agent and not offline
+- **JSON stdout (`--json`):** `{ checked, moves[], items[], notes[] }`
+  - Item: `id`, `source` (Yahoo Finance / SEC EDGAR), `kind` (headline|filing), `ticker`, `title`, `summary`, `link`, `time`, `touches[]`, `tags[]`, `new`; filings may add `form`, `items`, `important`
+  - Move: `ticker`, `price`, `prev_close`, `pct`, `time`, `moving`
+  - Tags are keyword classifications on titles/summaries (earnings, analyst, legal, deal, capital, people, risk, halt, regulatory, macro) — **not** sentiment scores
+- **TraderOS wrap (Phase 4.1 / 4.1.1):** `POST /api/news/check` (alias `POST /api/news/research`) runs `news.py --json`; persists shaped snapshot to `trader/news_latest.json` when `persist=true`. `GET /api/news/latest` reads that snapshot (symbol-guarded, stale after 6h). API separates `retrieved_at` from engine `checked_at` / item `published_at`.
+- **Attribution (4.1.1):** Engine `ticker` is the **feed request** symbol (`parse_rss` / SEC Atom query), not a verified subject company. Yahoo RSS item XML has only title/link/guid/pubDate/description — no issuer field — and routinely mixes competitor/macro stories onto a ticker feed. TraderOS **preserves** every engine item/tag/touch and adds `feed_ticker` + `attribution` (`subject_verified` only for SEC EDGAR company Atom filings). UI labels Yahoo items “Returned by SYM feed”.
 
 ---
 
@@ -183,6 +189,39 @@ Machine-readable mode: use `--json` **only where listed**. Prefer capturing **ex
 
 Approval must be an explicit yes for **one** order; batch yes is refused by the tool.
 
+### TraderOS wrap (Phase 5.1)
+
+| HTTP | Maps to |
+| --- | --- |
+| `GET /api/tickets` / `POST /api/tickets/preview` | `show --json` |
+| `POST /api/tickets/approve` | `approve --index --reply` (`confirm=true` required) |
+| `POST /api/tickets/decline` / `cancel` | `decline` (no live cancel_order) |
+| `POST /api/tickets/flatten` | `flatten` (replaces `orders.json`; dual confirm) |
+| `POST /api/tickets/result` / `fill` | ledger only (`acknowledge_no_broker`) |
+| `GET /api/tickets/log` | `log` |
+| `GET /api/tickets/history` | app confirmation history |
+
+**No** order submission from ticket.py. Staging = budget `orders.json` (ticket.py has no `stage`).
+
+### TraderOS BrokerAdapter (Phase 5.2) — application layer, not original engine
+
+Original `ticket.py` **never** talks to a broker. Phase 5.2 adds `apps/api/app/broker/`:
+
+| HTTP | Behavior |
+| --- | --- |
+| `GET /api/broker/status` | Provider / connection / paper flags |
+| `GET /api/broker/account` | Cash / buying power (adapter-reported only) |
+| `GET /api/broker/orders` · `/{id}` | Open/closed orders from adapter |
+| `GET /api/broker/positions` | Positions from adapter |
+| `GET /api/broker/app-orders` | Durable TraderOS lifecycle rows (`broker_adapter.json`) |
+| `POST /api/broker/preview` | Ticket + real-day risk + provider validation (no POST to broker) |
+| `POST /api/broker/submit` · `/cancel` | **403** — real/generic providers (still disabled) |
+| `POST /api/broker/mock/preview` · `/submit` | SIMULATED mock execution (Phase 5.3; mock provider only) |
+| `POST /api/broker/mock/orders/{id}/cancel` · `/simulate-fill` | Mock cancel / advance fill |
+| `GET /api/broker/mock/orders\|fills\|positions\|journal\|reconcile` | Mock ledger reads |
+
+Config: see [`docs/BROKER_CONFIG.md`](./docs/BROKER_CONFIG.md). Live Alpaca host rejected. Secrets server-side only.
+
 ---
 
 ## 9. trader-alerts — `trader-alerts/alerts.py`
@@ -195,8 +234,12 @@ Approval must be an explicit yes for **one** order; batch yes is refused by the 
 | `quote` | symbols / `--holdings`; `--source yahoo\|stooq`; `--offline`; `--now`; `--json`; `--write [PATH]` | `prices.json` if `--write` | `0` if quotes; else `1` |
 | `check` | `--rules`, `--state`, `--prices-out`, `--no-write`, net flags, `--json` | state + prices unless `--no-write` | `0` if something rang; else `1` |
 | `add` | `--from-plan` / levels / `--at` / `--opening-bell`; `--rules` | `alerts.json` | `0` / `1` |
-| `list` | `--rules`, `--state` | none | `0` |
+| `list` | `--rules`, `--state` | none | `0` if rules; `1` if empty (**no `--json`**) |
 | `reset` | `id`, `--state` | state | `0` / `1` |
+
+- **Rule types:** `above`/`target`, `below`/`stop`, `pct_move`, `time` (+ optional `before_close`), `opening_bell`. Optional `date`, `rearm`. Rings once via `trader/state/alerts.json` unless reset/rearm.
+- **No delete / no continuous monitor / no external notifications** in the original tool.
+- **TraderOS wrap (Phase 4.3):** `GET /api/alerts`, `POST /api/alerts`, `POST /api/alerts/from-plan`, `POST /api/alerts/check`, `POST /api/alerts/reset`, `GET /api/alerts/history`, `GET /api/alerts/check/latest`, `GET|POST /api/alerts/clock`, `POST /api/alerts/quote`. App snapshots checks to `trader/alerts_check_latest.json` + `alerts_check_history.json` (distinct from engine `rung`). Manual checks only.
 
 ---
 
@@ -209,6 +252,8 @@ Approval must be an explicit yes for **one** order; batch yes is refused by the 
 - **Writes:** only if `--metrics FILE`
 - **Exit:** `0` all succeeded; `1` partial failure with some results; `2` no results / no UA / bad args
 - Requires SEC user-agent unless `--offline`
+- **Supported fields (engine):** quarterly `revenue`, `gross_profit`, `operating_income`, `net_income`, `eps_diluted` (XBRL reported or Q4 derived); derived `gross_margin`, `operating_margin`, `net_margin`, `revenue_yoy`, `net_income_yoy`, `eps_yoy`; TTM revenue / net income / diluted EPS; optional filings links (10-Q/10-K + earnings 8-K EX-99); change summary strings; lag `note`. **Not provided:** analyst ratings, fair value, forecasts, buy/sell, confidence scores.
+- **TraderOS wrap (Phase 4.2):** `POST /api/analyst/research` (+ convenience `GET /api/analyst/{symbol}`) runs `facts.py --json`; persists shaped snapshot to `trader/analyst_latest.json` when `persist=true`. `GET /api/analyst/latest` reads that snapshot (symbol-guarded, stale after 24h). API labels `field_origins` reported vs derived; never invents ratings or zeros for blanks.
 
 ---
 
@@ -224,6 +269,20 @@ Approval must be an explicit yes for **one** order; batch yes is refused by the 
 | `parse` | `text_file`, `--filed`, `--json` | none | `0`/`1` |
 
 **No** `--now` (use `--today` on `new`). Optional system dependency: `pdftotext` (poppler).
+
+### TraderOS wrap (Phase 4.4)
+
+| HTTP | Maps to |
+| --- | --- |
+| `POST /api/congress/research` | `index --json` |
+| `POST /api/congress/new` | `new --json` (+ optional `--dry-run` / `--read`) |
+| `POST /api/congress/parse` | `parse TEXT --json` (allowlisted paths only) |
+| `POST /api/congress/fetch` | `fetch DOC_ID --json` |
+| `POST /api/congress/import-text` | App writes under `trader/state/ptr-text/` then parse |
+| `GET /api/congress/latest` | `trader/congress_latest.json` |
+| `GET /api/congress/history` | App run summaries only |
+
+Amounts stay ranges; Senate EFD is not automated; disclosures are not trade signals.
 
 ---
 

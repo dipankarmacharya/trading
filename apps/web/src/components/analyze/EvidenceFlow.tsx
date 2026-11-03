@@ -16,18 +16,28 @@ export type EvidenceItem = {
   runId?: string | null;
 };
 
-export function EvidenceFlow({ items }: { items: EvidenceItem[] }) {
+export function EvidenceFlow({
+  items,
+  compact = false,
+}: {
+  items: EvidenceItem[];
+  compact?: boolean;
+}) {
   return (
     <section className="rounded border border-terminal-border bg-terminal-panel/30 p-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="font-mono text-[10px] uppercase tracking-[0.16em] text-terminal-muted">
-          Evidence flow · Scanner → Entry → Exit → Budget → Risk → Time Machine
+          Evidence flow
         </h2>
         <p className="text-[10px] text-terminal-muted">
-          Original tool results only — no confidence score or indicator vote.
+          Original tool results only — no confidence score.
         </p>
       </div>
-      <div className="mt-2 grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+      <div
+        className={`mt-2 grid gap-2 ${
+          compact ? "sm:grid-cols-2 lg:grid-cols-3" : "md:grid-cols-2 xl:grid-cols-3"
+        }`}
+      >
         {items.map((item) => (
           <article
             key={item.id}
@@ -49,27 +59,36 @@ export function EvidenceFlow({ items }: { items: EvidenceItem[] }) {
                 {item.state}
               </StatusBadge>
             </div>
-            <dl className="mt-1.5 space-y-1 text-[11px] text-terminal-muted">
+            <dl className="mt-1.5 space-y-0.5 text-[11px] text-terminal-muted">
               <div>
                 <span className="text-terminal-muted/80">Result · </span>
                 <span className="text-terminal-text">{item.result}</span>
               </div>
-              <div>
+              <div className="truncate">
                 <span className="text-terminal-muted/80">Source · </span>
                 {item.source}
               </div>
-              <div>
-                <span className="text-terminal-muted/80">As-of · </span>
-                {item.asOf}
-              </div>
-              <div>
-                <span className="text-terminal-muted/80">Rule · </span>
-                {item.rule}
-              </div>
-              <div>
-                <span className="text-terminal-muted/80">Missing · </span>
-                {item.missing}
-              </div>
+              {!compact ? (
+                <>
+                  <div>
+                    <span className="text-terminal-muted/80">As-of · </span>
+                    {item.asOf}
+                  </div>
+                  <div>
+                    <span className="text-terminal-muted/80">Rule · </span>
+                    {item.rule}
+                  </div>
+                  <div>
+                    <span className="text-terminal-muted/80">Missing · </span>
+                    {item.missing}
+                  </div>
+                </>
+              ) : (
+                <div className="truncate">
+                  <span className="text-terminal-muted/80">As-of · </span>
+                  {item.asOf}
+                </div>
+              )}
               {item.runId ? (
                 <div className="font-mono text-[10px]">
                   <span className="text-terminal-muted/80">Run · </span>

@@ -17,6 +17,8 @@ from .paths import config_example, repo_root, workspace_dir
 
 STATE_SUBDIRS = ("state",)
 PLACEHOLDER_UA = "Your Name you@example.com"
+# Original facts.py / news.py reject any UA containing this substring.
+_ENGINE_UA_PLACEHOLDER = "you@example.com"
 
 
 def _utc_now() -> str:
@@ -119,7 +121,10 @@ def ensure_workspace(
         data = _load_json(config_path)
         paper = bool(data.get("paper")) if "paper" in data else None
         ua = str(data.get("sec_user_agent") or "").strip()
-        sec_set = bool(ua) and ua != PLACEHOLDER_UA
+        env_ua = (os.environ.get("SEC_USER_AGENT") or "").strip()
+        cfg_ok = bool(ua) and "@" in ua and _ENGINE_UA_PLACEHOLDER not in ua
+        env_ok = bool(env_ua) and "@" in env_ua and _ENGINE_UA_PLACEHOLDER not in env_ua
+        sec_set = env_ok or cfg_ok
         if force_paper and data.get("paper") is not True:
             data["paper"] = True
             _atomic_write_json(config_path, data)
@@ -127,10 +132,13 @@ def ensure_workspace(
             warnings.append(
                 "forced paper=true in trader/config.json (Phase 1 paper-only mode)"
             )
-        if not ua or ua == PLACEHOLDER_UA:
+        if not sec_set:
             warnings.append(
-                "sec_user_agent is a placeholder; SEC news/analyst calls need a real "
-                "name+email before live SEC requests"
+                "SEC User-Agent not configured for live EDGAR. Preferred: set "
+                "SEC_USER_AGENT in a gitignored repo-root .env (real name + email), "
+                "then restart the API. Fallback: real sec_user_agent in "
+                "trader/config.json (already gitignored via trader/**). "
+                "Placeholder you@example.com is rejected by the original tools."
             )
 
     files = sorted(

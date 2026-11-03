@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BeginnerGuide } from "@/components/ui/BeginnerGuide";
 import { ErrorDisplay } from "@/components/ui/ErrorDisplay";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -21,13 +21,21 @@ import {
 } from "@/components/analyze/TimeMachineInsights";
 import { WorkflowNav } from "@/components/analyze/WorkflowNav";
 import { ChartEmbed } from "@/components/charts/ChartEmbed";
+import { AlertsWorkbench } from "@/components/alerts/AlertsWorkbench";
+import { AnalystWorkbench } from "@/components/analyst/AnalystWorkbench";
+import { CongressWorkbench } from "@/components/congress/CongressWorkbench";
+import { TicketsWorkbench } from "@/components/tickets/TicketsWorkbench";
+import { BrokerWorkbench } from "@/components/broker/BrokerWorkbench";
+import { NewsWorkbench } from "@/components/news/NewsWorkbench";
 import { api } from "@/lib/api/client";
 import type {
+  AnalystResearchResponse,
   BudgetSizeResponse,
   EntryCheckResponse,
   EntryDocument,
   EntrySetup,
   ExitPlanResponse,
+  NewsCheckResponse,
   PlanDocument,
   RiskCheckResponse,
   ScanDocument,
@@ -76,7 +84,8 @@ export function AnalyzeWorkbench({
   const [orMinutes, setOrMinutes] = useState("15");
   const [interval, setInterval] = useState<"5m" | "1m">("5m");
   const [stopMethod, setStopMethod] = useState<string>("or-mid");
-  const [targetMethod, setTargetMethod] = useState<string>("2R");
+  // Canonical TSLA Oct 19 reel uses 1R (entry 364.18 → target 370.04).
+  const [targetMethod, setTargetMethod] = useState<string>("1R");
   const [offlineDemo, setOfflineDemo] = useState(false);
   const [offlineNow, setOfflineNow] = useState(ENTRY_OFFLINE_NOW_TRIGGERED);
   const [writeArtifacts, setWriteArtifacts] = useState(true);
@@ -97,13 +106,34 @@ export function AnalyzeWorkbench({
   const [activeStage, setActiveStage] = useState<WorkflowStageId>("research");
   const [openStages, setOpenStages] = useState<Record<WorkflowStageId, boolean>>({
     research: true,
+    news: true,
+    analyst: true,
     entry: true,
     exit: false,
     budget: false,
     risk: false,
     timemachine: false,
+    alerts: false,
+    congress: false,
+    tickets: false,
+    broker: false,
+    mockexec: false,
   });
   const [tmStatus, setTmStatus] = useState<TmInsightStatus | null>(null);
+  const [newsRes, setNewsRes] = useState<{
+    data: NewsCheckResponse;
+    fetchedAt: string;
+    symbol: string;
+  } | null>(null);
+  const [analystRes, setAnalystRes] = useState<{
+    data: AnalystResearchResponse;
+    fetchedAt: string;
+    symbol: string;
+  } | null>(null);
+
+  /** Bumps on symbol change / unmount so late API responses are ignored. */
+  const requestGen = useRef(0);
+  const boundSymbolRef = useRef(symbol);
 
   const setStageOpen = useCallback((id: WorkflowStageId, open: boolean) => {
     setOpenStages((prev) => ({ ...prev, [id]: open }));
@@ -124,7 +154,17 @@ export function AnalyzeWorkbench({
   );
 
   const clearDownstreamFrom = useCallback((from: "entry" | "exit" | "budget" | "risk" | "all") => {
-    if (from === "all" || from === "entry") {
+    if (from === "all") {
+      setNewsRes(null);
+      setAnalystRes(null);
+      setEntryRes(null);
+      setExitRes(null);
+      setPlanRes(null);
+      setBudgetRes(null);
+      setRiskRes(null);
+      return;
+    }
+    if (from === "entry") {
       setEntryRes(null);
       setExitRes(null);
       setPlanRes(null);
@@ -151,11 +191,14 @@ export function AnalyzeWorkbench({
     (nextRaw: string) => {
       const next = normalizeSymbol(nextRaw);
       if (next !== symbol) {
+        requestGen.current += 1;
         clearDownstreamFrom("all");
         setStageError(null);
         setStageErrorCode(null);
         setTmStatus(null);
+        setBusy(null);
       }
+      boundSymbolRef.current = next;
       setSymbol(next);
       setSymbolInput(next);
     },
@@ -169,13 +212,22 @@ export function AnalyzeWorkbench({
   }, []);
 
   useEffect(() => {
+    return () => {
+      requestGen.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
+    const gen = requestGen.current;
     (async () => {
       setLoadingWatchlist(true);
       const res = await api.watchlist();
-      if (cancelled) return;
+      if (cancelled || gen !== requestGen.current) return;
       if (!res.ok) {
-        if (res.error.status !== 404) setWatchlistError(res.error.message);
+        if (res.error.status !== 404 && res.error.code !== "aborted") {
+          setWatchlistError(res.error.message);
+        }
         setWatchlist(null);
       } else {
         setWatchlist(res.data.watchlist);
@@ -201,6 +253,9 @@ export function AnalyzeWorkbench({
   const budgetForSymbol =
     budgetRes && budgetRes.symbol === symbol ? budgetRes.data : null;
   const riskForSymbol = riskRes && riskRes.symbol === symbol ? riskRes.data : null;
+  const newsForSymbol = newsRes && newsRes.symbol === symbol ? newsRes.data : null;
+  const analystForSymbol =
+    analystRes && analystRes.symbol === symbol ? analystRes.data : null;
 
   const entryTriggered =
     entryForSymbol?.entry?.status === "triggered" &&
@@ -212,6 +267,28 @@ export function AnalyzeWorkbench({
       ? "waiting"
       : scannerMatched
         ? "completed"
+        : "ready";
+
+  const newsState: StageState = !symbol
+    ? "unavailable"
+    : busy === "news"
+      ? "running"
+      : newsForSymbol
+        ? newsForSymbol.stale
+          ? "stale"
+          : newsForSymbol.news?.empty
+            ? "completed"
+            : "completed"
+        : "ready";
+
+  const analystState: StageState = !symbol
+    ? "unavailable"
+    : busy === "analyst"
+      ? "running"
+      : analystForSymbol
+        ? analystForSymbol.stale
+          ? "stale"
+          : "completed"
         : "ready";
 
   const entryState: StageState = !symbol
@@ -289,15 +366,20 @@ export function AnalyzeWorkbench({
     });
   }, []);
 
+  const stillBound = (sym: string, gen: number) =>
+    gen === requestGen.current && boundSymbolRef.current === sym;
+
   const runEntry = async () => {
     if (!symbol) return;
+    const sym = symbol;
+    const gen = requestGen.current;
     setBusy("entry");
     setStageError(null);
     setStageErrorCode(null);
     clearDownstreamFrom("entry");
 
     const body = {
-      symbol,
+      symbol: sym,
       setup,
       side: "buy" as const,
       or_minutes: Number(orMinutes) || 15,
@@ -314,7 +396,8 @@ export function AnalyzeWorkbench({
         : {}),
     };
 
-    if (offlineDemo && symbol !== "TSLA") {
+    if (offlineDemo && sym !== "TSLA") {
+      if (!stillBound(sym, gen)) return;
       setBusy(null);
       setStageError(
         "Offline entry fixture is the Oct 19 2026 TSLA reel. Bind symbol to TSLA for demo, or turn offline off for live Yahoo bars.",
@@ -324,17 +407,21 @@ export function AnalyzeWorkbench({
     }
 
     const res = await api.entryCheck(body);
+    if (!stillBound(sym, gen)) return;
     setBusy(null);
     if (!res.ok) {
+      if (res.error.code === "aborted") return;
       setStageError(res.error.message);
       setStageErrorCode(res.error.code || null);
       return;
     }
-    setEntryRes({ data: res.data, fetchedAt: res.fetchedAt, symbol });
+    setEntryRes({ data: res.data, fetchedAt: res.fetchedAt, symbol: sym });
   };
 
   const runExit = async () => {
     if (!symbol) return;
+    const sym = symbol;
+    const gen = requestGen.current;
     setBusy("exit");
     setStageError(null);
     setStageErrorCode(null);
@@ -352,7 +439,7 @@ export function AnalyzeWorkbench({
 
     const or = entryDoc?.opening_range;
     const body = {
-      symbol,
+      symbol: sym,
       entry: Number(entryDoc?.trigger?.price),
       or_high: or?.high,
       or_low: or?.low,
@@ -366,39 +453,47 @@ export function AnalyzeWorkbench({
     };
 
     const res = await api.exitPlan(body);
+    if (!stillBound(sym, gen)) return;
     setBusy(null);
     if (!res.ok) {
+      if (res.error.code === "aborted") return;
       setStageError(res.error.message);
       setStageErrorCode(res.error.code || null);
       return;
     }
-    if (res.data.plan.symbol && res.data.plan.symbol.toUpperCase() !== symbol) {
+    if (res.data.plan.symbol && res.data.plan.symbol.toUpperCase() !== sym) {
       setStageError(
-        `Plan symbol ${res.data.plan.symbol} does not match workspace symbol ${symbol}`,
+        `Plan symbol ${res.data.plan.symbol} does not match workspace symbol ${sym}`,
       );
       setStageErrorCode("symbol_mismatch");
       return;
     }
-    setExitRes({ data: res.data, fetchedAt: res.fetchedAt, symbol });
-    setPlanRes({ data: res.data.plan, fetchedAt: res.fetchedAt, symbol });
+    setExitRes({ data: res.data, fetchedAt: res.fetchedAt, symbol: sym });
+    setPlanRes({ data: res.data.plan, fetchedAt: res.fetchedAt, symbol: sym });
   };
 
   const loadPlan = async () => {
     if (!symbol) return;
+    const sym = symbol;
+    const gen = requestGen.current;
     setBusy("exit");
     setStageError(null);
-    const res = await api.getPlan(symbol);
+    const res = await api.getPlan(sym);
+    if (!stillBound(sym, gen)) return;
     setBusy(null);
     if (!res.ok) {
+      if (res.error.code === "aborted") return;
       setStageError(res.error.message);
       setStageErrorCode(res.error.code || null);
       return;
     }
-    setPlanRes({ data: res.data.plan, fetchedAt: res.fetchedAt, symbol });
+    setPlanRes({ data: res.data.plan, fetchedAt: res.fetchedAt, symbol: sym });
   };
 
   const runBudget = async () => {
     if (!symbol) return;
+    const sym = symbol;
+    const gen = requestGen.current;
     setBusy("budget");
     setStageError(null);
     setStageErrorCode(null);
@@ -412,22 +507,26 @@ export function AnalyzeWorkbench({
     }
 
     const res = await api.budgetSize({
-      symbol,
+      symbol: sym,
       write: writeArtifacts,
       timeout_sec: 90,
       ...(offlineDemo ? { now: offlineNow } : {}),
     });
+    if (!stillBound(sym, gen)) return;
     setBusy(null);
     if (!res.ok) {
+      if (res.error.code === "aborted") return;
       setStageError(res.error.message);
       setStageErrorCode(res.error.code || null);
       return;
     }
-    setBudgetRes({ data: res.data, fetchedAt: res.fetchedAt, symbol });
+    setBudgetRes({ data: res.data, fetchedAt: res.fetchedAt, symbol: sym });
   };
 
   const runRisk = async () => {
     if (!symbol) return;
+    const sym = symbol;
+    const gen = requestGen.current;
     setBusy("risk");
     setStageError(null);
     setStageErrorCode(null);
@@ -441,18 +540,20 @@ export function AnalyzeWorkbench({
     }
 
     const res = await api.riskCheck({
-      symbol,
+      symbol: sym,
       no_write: !writeArtifacts,
       timeout_sec: 90,
       ...(offlineDemo ? { now: offlineNow } : {}),
     });
+    if (!stillBound(sym, gen)) return;
     setBusy(null);
     if (!res.ok) {
+      if (res.error.code === "aborted") return;
       setStageError(res.error.message);
       setStageErrorCode(res.error.code || null);
       return;
     }
-    setRiskRes({ data: res.data, fetchedAt: res.fetchedAt, symbol });
+    setRiskRes({ data: res.data, fetchedAt: res.fetchedAt, symbol: sym });
   };
 
   const show = (id: string) => {
@@ -508,43 +609,82 @@ export function AnalyzeWorkbench({
     if (focus === "entry") {
       setOpenStages({
         research: true,
+        news: false,
+        analyst: false,
         entry: true,
         exit: false,
         budget: false,
         risk: false,
         timemachine: false,
+        alerts: false,
+        congress: false,
+        tickets: false,
+        broker: false,
+        mockexec: false,
       });
       setActiveStage("entry");
     } else if (focus === "exit") {
       setOpenStages({
         research: true,
+        news: false,
+        analyst: false,
         entry: false,
         exit: true,
         budget: false,
         risk: false,
         timemachine: false,
+        alerts: false,
+        congress: false,
+        tickets: false,
+        broker: false,
+        mockexec: false,
       });
       setActiveStage("exit");
     } else if (focus === "budget" || focus === "risk") {
       setOpenStages({
         research: true,
+        news: false,
+        analyst: false,
         entry: false,
         exit: false,
         budget: true,
         risk: true,
         timemachine: false,
+        alerts: false,
+        congress: false,
+        tickets: false,
+        broker: false,
+        mockexec: false,
       });
       setActiveStage(focus === "risk" ? "risk" : "budget");
     }
   }, [focus]);
 
+  const alertsState: StageState = !symbol ? "unavailable" : "ready";
+  const congressState: StageState = !symbol ? "unavailable" : "ready";
+  const ticketsState: StageState =
+    !symbol || riskState !== "completed"
+      ? !symbol
+        ? "unavailable"
+        : "waiting"
+      : "ready";
+  const brokerState: StageState = !symbol ? "unavailable" : "ready";
+  const mockexecState: StageState = !symbol ? "unavailable" : "ready";
+
   const stageStates: Record<WorkflowStageId, StageState> = {
     research: researchState,
+    news: newsState,
+    analyst: analystState,
     entry: entryState,
     exit: exitState,
     budget: budgetState,
     risk: riskState,
     timemachine: tmState,
+    alerts: alertsState,
+    congress: congressState,
+    tickets: ticketsState,
+    broker: brokerState,
+    mockexec: mockexecState,
   };
 
   const summaryAsOf =
@@ -584,8 +724,55 @@ export function AnalyzeWorkbench({
         runId: null,
       },
       {
+        id: "news",
+        label: "2 · News",
+        state: newsState,
+        result: newsForSymbol
+          ? newsForSymbol.news?.empty
+            ? "Empty window (not a failure)"
+            : `${newsForSymbol.news?.item_count ?? 0} items · ${newsForSymbol.news?.new_count ?? 0} new`
+          : "Not run",
+        source: newsForSymbol
+          ? newsForSymbol.from_cache
+            ? "Cached news_latest.json"
+            : "news.py (Yahoo / SEC)"
+          : "unavailable",
+        asOf: newsForSymbol?.news?.retrieved_at || newsForSymbol?.as_of || "unavailable",
+        rule: "Independent of technical entry/risk — keyword tags only",
+        missing: newsForSymbol
+          ? "Does not gate entry (informational)"
+          : "Optional news research",
+        runId: newsForSymbol?.run_id || null,
+      },
+      {
+        id: "analyst",
+        label: "3 · Company Analyst",
+        state: analystState,
+        result: analystForSymbol
+          ? analystForSymbol.analyst?.empty
+            ? "Empty facts (not zeros)"
+            : `${analystForSymbol.analyst?.company_count ?? 0} compan${
+                (analystForSymbol.analyst?.company_count ?? 0) === 1 ? "y" : "ies"
+              } · SEC XBRL`
+          : "Not run",
+        source: analystForSymbol
+          ? analystForSymbol.from_cache
+            ? "Cached analyst_latest.json"
+            : "facts.py (SEC XBRL)"
+          : "unavailable",
+        asOf:
+          analystForSymbol?.analyst?.retrieved_at ||
+          analystForSymbol?.as_of ||
+          "unavailable",
+        rule: "Independent of entry/exit/size/risk — reported + derived labeled",
+        missing: analystForSymbol
+          ? "Does not gate technical stages"
+          : "Optional company research",
+        runId: analystForSymbol?.run_id || null,
+      },
+      {
         id: "entry",
-        label: "2 · Entry",
+        label: "4 · Entry",
         state: entryState,
         result: entryForSymbol
           ? `${String(entryForSymbol.entry.status || "").toUpperCase()} · ${entryForSymbol.entry.reason || "—"}`
@@ -606,7 +793,7 @@ export function AnalyzeWorkbench({
       },
       {
         id: "exit",
-        label: "3 · Exit plan",
+        label: "5 · Exit plan",
         state: exitState,
         result: planView
           ? `E ${formatPrice(planView.entry)} · S ${formatPrice(planView.stop)} · T ${formatPrice(planView.target)}`
@@ -625,7 +812,7 @@ export function AnalyzeWorkbench({
       },
       {
         id: "budget",
-        label: "4 · Budget / size",
+        label: "6 · Budget / size",
         state: budgetState,
         result: budgetForSymbol
           ? `shares ${String(
@@ -643,7 +830,7 @@ export function AnalyzeWorkbench({
       },
       {
         id: "risk",
-        label: "5 · Risk",
+        label: "7 · Risk",
         state: riskState,
         result: riskForSymbol
           ? riskForSymbol.risk.summary?.all_pass
@@ -658,7 +845,7 @@ export function AnalyzeWorkbench({
       },
       {
         id: "timemachine",
-        label: "6 · Time Machine",
+        label: "8 · Time Machine",
         state: tmState,
         result: tmStatus?.verdict
           ? tmStatus.verdict.slice(0, 120)
@@ -683,6 +870,64 @@ export function AnalyzeWorkbench({
               : "Plan + TM run",
         runId: tmStatus?.runId || null,
       },
+      {
+        id: "alerts",
+        label: "9 · Alerts",
+        state: alertsState,
+        result: "Manual check only (independent)",
+        source: "alerts.py rules / state",
+        asOf: "see Alerts stage",
+        rule: "Rings are information — never auto-trade",
+        missing: "Optional — does not gate other stages",
+        runId: null,
+      },
+      {
+        id: "congress",
+        label: "10 · Congress",
+        state: congressState,
+        result: "House PTR research (independent)",
+        source: "ptr.py index/new/parse/fetch",
+        asOf: "see Congress stage",
+        rule: "Delayed filings + ranges — never a BUY/SELL",
+        missing: "Optional — ticker filter only after parse",
+        runId: null,
+      },
+      {
+        id: "tickets",
+        label: "11 · Paper Tickets",
+        state: ticketsState,
+        result:
+          riskState === "completed"
+            ? "Preview after risk (typed yes only)"
+            : "Needs risk PASS first",
+        source: "ticket.py show/approve/decline",
+        asOf: "see Tickets stage",
+        rule: "Local ledger yes only — not brokerage auth",
+        missing: riskState === "completed" ? "Optional typed confirmation" : "Risk check",
+        runId: null,
+      },
+      {
+        id: "broker",
+        label: "12 · Broker Preview",
+        state: brokerState,
+        result: "Account / BP / eligibility",
+        source: "BrokerAdapter · POST /api/broker/preview",
+        asOf: "see Broker stage",
+        rule: "Read-only preview — not authorization",
+        missing: "Optional — never auto-places",
+        runId: null,
+      },
+      {
+        id: "mockexec",
+        label: "13 · Mock Submit",
+        state: mockexecState,
+        result: "SIMULATED two-step confirm submit",
+        source: "POST /api/broker/mock/preview|/submit",
+        asOf: "see Mock stage",
+        rule: "Ticket yes ≠ mock submit; real broker submit still 403",
+        missing: "Optional explicit confirmation",
+        runId: null,
+      },
     ];
     return items;
   }, [
@@ -690,6 +935,10 @@ export function AnalyzeWorkbench({
     scannerHit,
     symbol,
     watchlist,
+    newsState,
+    newsForSymbol,
+    analystState,
+    analystForSymbol,
     entryState,
     entryForSymbol,
     entryTriggered,
@@ -709,6 +958,11 @@ export function AnalyzeWorkbench({
     riskForSymbol,
     tmState,
     tmStatus,
+    alertsState,
+    congressState,
+    ticketsState,
+    brokerState,
+    mockexecState,
   ]);
 
   return (
@@ -731,17 +985,20 @@ export function AnalyzeWorkbench({
                   ? `Stock Analysis · ${symbol}`
                   : "Stock Analysis"
         }
-        subtitle="Unified research workspace — scanner → entry → chart → plan → size → risk → Time Machine. Nothing auto-buys."
+        subtitle="Unified research workspace — scanner → news → company analyst → entry → chart → plan → size → risk → Time Machine. News and fundamentals never auto-change technical signals."
         badges={
           <>
-            <StatusBadge tone="pass">Phase 3.3</StatusBadge>
+            <StatusBadge tone="pass">Phase 4.1</StatusBadge>
             <StatusBadge tone="muted">Paper</StatusBadge>
-            {offlineDemo ? <StatusBadge tone="wait">Offline fixture</StatusBadge> : null}
+            {offlineDemo ? <StatusBadge tone="wait">Offline fixture</StatusBadge> : (
+              <StatusBadge tone="neutral">Live / Yahoo path</StatusBadge>
+            )}
           </>
         }
         meta={
           <div className="font-mono text-[10px] text-terminal-muted">
-            Workspace {symbol || "—"} · as-of {summaryAsOf || "unavailable"}
+            Workspace {symbol || "—"} · as-of {summaryAsOf || "unavailable"} · source{" "}
+            {offlineDemo ? "offline TSLA Oct 19 reel" : "engine / live"}
           </div>
         }
       />
@@ -876,39 +1133,39 @@ export function AnalyzeWorkbench({
       ) : null}
 
       {symbol ? (
-        <div className="grid gap-3 xl:grid-cols-[minmax(0,1.65fr)_minmax(280px,1fr)]">
-          <ChartEmbed
-            symbol={symbol}
-            offline={offlineDemo}
-            interval={interval === "1m" ? "1m" : "5m"}
-          />
-          <TradeSummary
-            symbol={symbol}
-            setup={setup}
-            entry={entryForSymbol}
-            plan={planView}
-            budget={budgetForSymbol}
-            risk={riskForSymbol}
-            offline={offlineDemo}
-            asOf={summaryAsOf}
-          />
+        <div className="grid gap-3 xl:grid-cols-[minmax(0,1.55fr)_minmax(300px,1fr)] xl:items-start">
+          <div className="space-y-3">
+            <ChartEmbed
+              symbol={symbol}
+              offline={offlineDemo}
+              interval={interval === "1m" ? "1m" : "5m"}
+            />
+            <EvidenceFlow items={evidenceItems} compact />
+          </div>
+          <div className="space-y-3 xl:sticky xl:top-14">
+            <TradeSummary
+              symbol={symbol}
+              setup={setup}
+              entry={entryForSymbol}
+              plan={planView}
+              budget={budgetForSymbol}
+              risk={riskForSymbol}
+              offline={offlineDemo}
+              asOf={summaryAsOf}
+            />
+            <TimeMachineInsights
+              symbol={symbol}
+              offline={offlineDemo}
+              planFlatBy={planView?.flat_by || null}
+              planEntryTime={
+                (planView as { entry_time?: string } | null)?.entry_time ||
+                entryForSymbol?.entry?.trigger?.time ||
+                null
+              }
+              onStatus={onTmStatus}
+            />
+          </div>
         </div>
-      ) : null}
-
-      {symbol ? <EvidenceFlow items={evidenceItems} /> : null}
-
-      {symbol ? (
-        <TimeMachineInsights
-          symbol={symbol}
-          offline={offlineDemo}
-          planFlatBy={planView?.flat_by || null}
-          planEntryTime={
-            (planView as { entry_time?: string } | null)?.entry_time ||
-            entryForSymbol?.entry?.trigger?.time ||
-            null
-          }
-          onStatus={onTmStatus}
-        />
       ) : null}
 
       {symbol ? (
@@ -1002,10 +1259,86 @@ export function AnalyzeWorkbench({
         </StageCard>
       ) : null}
 
+      {show("news") ? (
+        <StageCard
+          id="stage-news"
+          step="Stage 2"
+          title="News & catalysts"
+          api="POST /api/news/check · GET /api/news/latest"
+          state={newsState}
+          open={openStages.news}
+          onToggle={() => {
+            setStageOpen("news", !openStages.news);
+            setActiveStage("news");
+          }}
+        >
+          <div className="mb-2 rounded border border-terminal-border/80 bg-[#0a0d11]/50 px-3 py-2 text-xs text-terminal-muted">
+            <strong className="text-terminal-text">Separate from technical qualification.</strong>{" "}
+            Running news does not change entry status, stop/target, size, or risk verdicts from the
+            original engine.
+          </div>
+          <NewsWorkbench
+            initialSymbol={symbol}
+            embedded
+            onResult={(bound) => {
+              if (!bound) {
+                setNewsRes(null);
+                return;
+              }
+              if (bound.symbol !== boundSymbolRef.current) return;
+              setNewsRes({
+                data: bound.data,
+                fetchedAt: bound.fetchedAt,
+                symbol: bound.symbol,
+              });
+              setActiveStage("news");
+            }}
+          />
+        </StageCard>
+      ) : null}
+
+      {show("analyst") ? (
+        <StageCard
+          id="stage-analyst"
+          step="Stage 3"
+          title="Company Analyst"
+          api="POST /api/analyst/research · GET /api/analyst/latest"
+          state={analystState}
+          open={openStages.analyst}
+          onToggle={() => {
+            setStageOpen("analyst", !openStages.analyst);
+            setActiveStage("analyst");
+          }}
+        >
+          <div className="mb-2 rounded border border-terminal-border/80 bg-[#0a0d11]/50 px-3 py-2 text-xs text-terminal-muted">
+            <strong className="text-terminal-text">Separate from technical qualification.</strong>{" "}
+            SEC XBRL facts and engine-derived margins/YoY/TTM do not change entry status, stop/target,
+            size, or risk verdicts.
+          </div>
+          <AnalystWorkbench
+            initialSymbol={symbol}
+            embedded
+            onResult={(bound) => {
+              if (!bound) {
+                setAnalystRes(null);
+                return;
+              }
+              if (bound.symbol !== boundSymbolRef.current) return;
+              setAnalystRes({
+                data: bound.data,
+                fetchedAt: bound.fetchedAt,
+                symbol: bound.symbol,
+              });
+              setActiveStage("analyst");
+            }}
+          />
+        </StageCard>
+      ) : null}
+
       {show("entry") ? (
         <StageCard
           id="stage-entry"
-          step="Stage 2"
+          step="Stage 4"
           title="Entry confirmation"
           api="POST /api/entry/check"
           state={entryState}
@@ -1087,7 +1420,7 @@ export function AnalyzeWorkbench({
       {show("exit") ? (
         <StageCard
           id="stage-exit"
-          step="Stage 3"
+          step="Stage 5"
           title="Exit plan"
           api="POST /api/exit/plan · GET /api/plan"
           state={exitState}
@@ -1165,7 +1498,7 @@ export function AnalyzeWorkbench({
       {show("budget") ? (
         <StageCard
           id="stage-budget"
-          step="Stage 4"
+          step="Stage 6"
           title="Position sizing"
           api="POST /api/budget/size"
           state={budgetState}
@@ -1204,7 +1537,7 @@ export function AnalyzeWorkbench({
       {show("risk") ? (
         <StageCard
           id="stage-risk"
-          step="Stage 5"
+          step="Stage 7"
           title="Risk check"
           api="POST /api/risk/check"
           state={riskState}
@@ -1243,7 +1576,7 @@ export function AnalyzeWorkbench({
       {show("timemachine") ? (
         <StageCard
           id="stage-timemachine"
-          step="Stage 6"
+          step="Stage 8"
           title="Time Machine"
           api="POST /api/timemachine/run · GET /api/timemachine/latest"
           state={tmState}
@@ -1289,6 +1622,103 @@ export function AnalyzeWorkbench({
             Use Run TM in the insights panel or open the full Time Machine desk. Never treat MC % as
             probability-of-profit.
           </p>
+        </StageCard>
+      ) : null}
+
+      {show("alerts") ? (
+        <StageCard
+          id="stage-alerts"
+          step="Stage 9"
+          title="Alerts (manual)"
+          api="GET /api/alerts · POST /api/alerts · POST /api/alerts/check"
+          state={alertsState}
+          open={openStages.alerts}
+          onToggle={() => {
+            setStageOpen("alerts", !openStages.alerts);
+            setActiveStage("alerts");
+          }}
+        >
+          <AlertsWorkbench initialSymbol={symbol} embedded />
+        </StageCard>
+      ) : null}
+
+      {show("congress") ? (
+        <StageCard
+          id="stage-congress"
+          step="Stage 10"
+          title="Congressional Disclosures"
+          api="POST /api/congress/research · parse · GET /api/congress/latest"
+          state={congressState}
+          open={openStages.congress}
+          onToggle={() => {
+            setStageOpen("congress", !openStages.congress);
+            setActiveStage("congress");
+          }}
+        >
+          <CongressWorkbench initialSymbol={symbol} embedded />
+        </StageCard>
+      ) : null}
+
+      {show("tickets") ? (
+        <StageCard
+          id="stage-tickets"
+          step="Stage 11"
+          title="Paper Tickets"
+          api="GET /api/tickets · POST /api/tickets/approve · decline"
+          state={ticketsState}
+          open={openStages.tickets}
+          onToggle={() => {
+            setStageOpen("tickets", !openStages.tickets);
+            setActiveStage("tickets");
+          }}
+        >
+          {riskState !== "completed" ? (
+            <p className="text-xs text-terminal-wait">
+              Complete risk check for this symbol before recording a yes. Preview may still load
+              NOT READY tickets.
+            </p>
+          ) : null}
+          <TicketsWorkbench initialSymbol={symbol} embedded requireRiskPass />
+        </StageCard>
+      ) : null}
+
+      {show("broker") ? (
+        <StageCard
+          id="stage-broker"
+          step="Stage 12"
+          title="Broker Preview"
+          api="GET /api/broker/status|account|orders|positions · POST /preview"
+          state={brokerState}
+          open={openStages.broker}
+          onToggle={() => {
+            setStageOpen("broker", !openStages.broker);
+            setActiveStage("broker");
+          }}
+        >
+          <p className="mb-2 text-xs text-terminal-muted">
+            Combines original ticket/risk with BrokerAdapter validation. Does not submit orders.
+          </p>
+          <BrokerWorkbench initialSymbol={symbol} embedded />
+        </StageCard>
+      ) : null}
+
+      {show("mockexec") ? (
+        <StageCard
+          id="stage-mockexec"
+          step="Stage 13"
+          title="Mock SIMULATED Submit"
+          api="POST /api/broker/mock/preview · /submit · cancel"
+          state={mockexecState}
+          open={openStages.mockexec}
+          onToggle={() => {
+            setStageOpen("mockexec", !openStages.mockexec);
+            setActiveStage("mockexec");
+          }}
+        >
+          <p className="mb-2 text-xs text-terminal-muted">
+            Two-step SIMULATED execution. Never auto-advances from risk or ticket approval.
+          </p>
+          <BrokerWorkbench initialSymbol={symbol} embedded />
         </StageCard>
       ) : null}
 

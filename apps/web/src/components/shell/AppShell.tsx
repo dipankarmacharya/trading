@@ -34,9 +34,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    void refreshConnection();
-    const id = window.setInterval(() => void refreshConnection(), 15000);
-    return () => window.clearInterval(id);
+    let cancelled = false;
+    const tick = async () => {
+      if (cancelled) return;
+      await refreshConnection();
+    };
+    void tick();
+    const id = window.setInterval(() => void tick(), 15000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
   }, [refreshConnection]);
 
   return (

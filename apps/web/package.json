@@ -3,12 +3,12 @@
   "version": "0.0.1",
   "private": true,
   "scripts": {
-    "dev": "next dev --hostname 127.0.0.1 --port 3000",
-    "build": "next build",
-    "start": "next start --hostname 127.0.0.1 --port 3000",
+    "dev": "NEXT_DIST_DIR=.next-dev next dev --hostname 127.0.0.1 --port 3000",
+    "build": "NEXT_DIST_DIR=.next next build",
+    "start": "NEXT_DIST_DIR=.next next start --hostname 127.0.0.1 --port 3000",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "test:helpers": "node scripts/check-scanner-helpers.mjs && node scripts/check-market-time.mjs && node scripts/check-chart-helpers.mjs && node scripts/check-resolve-mc.mjs"
+    "test:helpers": "node scripts/check-scanner-helpers.mjs && node scripts/check-market-time.mjs && node scripts/check-chart-helpers.mjs && node scripts/check-resolve-mc.mjs && node scripts/check-cutoff.mjs && node scripts/check-news-helpers.mjs && node scripts/check-analyst-helpers.mjs && node scripts/check-alerts-helpers.mjs && node scripts/check-congress-helpers.mjs && node scripts/check-tickets-helpers.mjs && node scripts/check-broker-helpers.mjs && node scripts/check-broker-ledger-race.mjs"
   },
   "dependencies": {
     "lightweight-charts": "^4.2.0",

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChartExplanation } from "@/components/charts/ChartExplanation";
 import type { OhlcReadout } from "@/components/charts/CandlestickChart";
 import { ErrorDisplay } from "@/components/ui/ErrorDisplay";
@@ -43,11 +43,12 @@ function formatOhlc(v: OhlcReadout, timezone: string): string {
 }
 
 export function ChartWorkbench({ initialSymbol }: { initialSymbol?: string }) {
-  const [symbolInput, setSymbolInput] = useState(initialSymbol || "TSLA");
-  const [symbol, setSymbol] = useState(() => normalizeSymbol(initialSymbol || "TSLA"));
+  const bootSymbol = normalizeSymbol(initialSymbol || "TSLA");
+  const [symbolInput, setSymbolInput] = useState(bootSymbol || "TSLA");
+  const [symbol, setSymbol] = useState(bootSymbol);
   const [interval, setInterval] = useState<ChartIntervalOption>("5m");
   const [range, setRange] = useState(CHART_DEFAULT_RANGE["5m"]);
-  const [offline, setOffline] = useState(Boolean(initialSymbol === "TSLA" || !initialSymbol));
+  const [offline, setOffline] = useState(bootSymbol === "TSLA" || !bootSymbol);
   const [includeOverlays, setIncludeOverlays] = useState(true);
   const [includeIncomplete, setIncludeIncomplete] = useState(false);
   const [fitTradeLevels, setFitTradeLevels] = useState(true);
@@ -55,11 +56,23 @@ export function ChartWorkbench({ initialSymbol }: { initialSymbol?: string }) {
   const [data, setData] = useState<ChartResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  // Auto-load when URL/prop provides a symbol — avoid empty "Bind a symbol" flash.
+  const [loading, setLoading] = useState(Boolean(bootSymbol));
   const [ohlc, setOhlc] = useState<OhlcReadout>(null);
   const [fetchedAt, setFetchedAt] = useState<string | null>(null);
+  const fetchGen = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
 
   const ranges = useMemo(() => CHART_RANGES[interval], [interval]);
+
+  // Keep workbench in sync when navigating /charts → /charts/TSLA (or symbol changes).
+  useEffect(() => {
+    const next = normalizeSymbol(initialSymbol || "");
+    if (!next) return;
+    setSymbolInput(next);
+    setSymbol((prev) => (prev === next ? prev : next));
+    if (next === "TSLA") setOffline(true);
+  }, [initialSymbol]);
 
   useEffect(() => {
     if (!ranges.includes(range)) {
@@ -73,18 +86,36 @@ export function ChartWorkbench({ initialSymbol }: { initialSymbol?: string }) {
       setError("Enter a valid symbol");
       setErrorCode("validation");
       setData(null);
+      setLoading(false);
       return;
     }
+    fetchGen.current += 1;
+    const gen = fetchGen.current;
+    if (abortRef.current) {
+      try {
+        abortRef.current.abort();
+      } catch {
+        /* ignore */
+      }
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
     setLoading(true);
     setError(null);
     setErrorCode(null);
-    const res = await api.chart(sym, {
-      interval,
-      range: offline ? undefined : range,
-      offline: offline ? CHART_OFFLINE_FIXTURE : undefined,
-      include_overlays: includeOverlays,
-      include_incomplete: includeIncomplete,
-    });
+    const res = await api.chart(
+      sym,
+      {
+        interval,
+        range: offline ? undefined : range,
+        offline: offline ? CHART_OFFLINE_FIXTURE : undefined,
+        include_overlays: includeOverlays,
+        include_incomplete: includeIncomplete,
+      },
+      { signal: controller.signal },
+    );
+    if (gen !== fetchGen.current) return;
+    if (!res.ok && res.error.code === "aborted") return;
     setFetchedAt(res.fetchedAt);
     setLoading(false);
     if (!res.ok) {
@@ -97,8 +128,9 @@ export function ChartWorkbench({ initialSymbol }: { initialSymbol?: string }) {
   }, [symbol, interval, range, offline, includeOverlays, includeIncomplete]);
 
   useEffect(() => {
+    if (!symbol) return;
     void load();
-  }, [load]);
+  }, [load, symbol]);
 
   const bind = () => {
     const next = normalizeSymbol(symbolInput);
@@ -293,9 +325,13 @@ export function ChartWorkbench({ initialSymbol }: { initialSymbol?: string }) {
                 fitTradeLevels={fitTradeLevels}
                 onCrosshair={setOhlc}
               />
+            ) : loading ? (
+              <div className="flex h-full min-h-[360px] items-center justify-center text-sm text-terminal-muted">
+                Loading candles…
+              </div>
             ) : !error ? (
               <div className="flex h-full min-h-[360px] items-center justify-center text-sm text-terminal-muted">
-                Bind a symbol to load the chart.
+                Enter a symbol and press Load, or open /charts/TSLA for the offline fixture.
               </div>
             ) : null}
             {loading && data ? (

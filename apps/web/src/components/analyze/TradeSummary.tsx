@@ -78,6 +78,8 @@ export function TradeSummary({
         ? "BLOCK"
         : "—";
 
+  const hasAny = Boolean(entry || plan || budget || risk);
+
   return (
     <section className="rounded border border-terminal-border bg-terminal-panel/70 px-3 py-3 sm:px-4">
       <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -88,6 +90,7 @@ export function TradeSummary({
         <StatusBadge tone={offline ? "wait" : "neutral"}>
           {offline ? "Offline fixture" : "Live / engine"}
         </StatusBadge>
+        {!hasAny ? <StatusBadge tone="muted">Waiting</StatusBadge> : null}
         {status ? <StatusBadge tone={statusTone}>{String(status).toUpperCase()}</StatusBadge> : null}
         {risk ? (
           <StatusBadge tone={allPass ? "pass" : "block"} title="Rules verdict only — not a BUY">
@@ -95,11 +98,11 @@ export function TradeSummary({
           </StatusBadge>
         ) : null}
       </div>
-      <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6">
+      <div className="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-3">
         <Cell label="Symbol" value={symbol || "—"} hint={setup || undefined} />
         <Cell
           label="Entry status"
-          value={status ? String(status).toUpperCase() : "Pending"}
+          value={status ? String(status).toUpperCase() : "Waiting"}
           hint={entry?.entry?.trigger?.time || entry?.entry?.reason?.slice(0, 40)}
           tone={statusTone === "muted" ? undefined : statusTone}
         />
@@ -124,7 +127,12 @@ export function TradeSummary({
         <Cell
           label="Planned risk $"
           value={
-            plannedRisk != null ? `$${Number(plannedRisk).toLocaleString("en-US")}` : "Unavailable"
+            plannedRisk != null
+              ? `$${Number(plannedRisk).toLocaleString("en-US", {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}`
+              : "Unavailable"
           }
         />
         <Cell
@@ -140,8 +148,8 @@ export function TradeSummary({
         />
       </div>
       <p className="mt-2 text-[11px] text-terminal-muted">
-        Values appear only after you run each stage. A risk PASS means paper rules cleared — not a
-        trade recommendation.
+        Unavailable cells mean that stage has not completed for this symbol. Risk PASS clears paper
+        rules only — never auto-trades.
       </p>
     </section>
   );

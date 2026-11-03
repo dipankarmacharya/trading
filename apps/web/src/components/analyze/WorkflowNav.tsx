@@ -6,11 +6,16 @@ import type { WorkflowStageId } from "@/lib/analyze/constants";
 
 const STEPS: { id: WorkflowStageId; short: string }[] = [
   { id: "research", short: "1 Research" },
-  { id: "entry", short: "2 Entry" },
-  { id: "exit", short: "3 Exit" },
-  { id: "budget", short: "4 Size" },
-  { id: "risk", short: "5 Risk" },
-  { id: "timemachine", short: "6 TM" },
+  { id: "news", short: "2 News" },
+  { id: "analyst", short: "3 Analyst" },
+  { id: "entry", short: "4 Entry" },
+  { id: "exit", short: "5 Exit" },
+  { id: "budget", short: "6 Size" },
+  { id: "risk", short: "7 Risk" },
+  { id: "timemachine", short: "8 TM" },
+  { id: "alerts", short: "9 Alerts" },
+  { id: "congress", short: "10 CD" },
+  { id: "tickets", short: "11 TK" },
 ];
 
 function tone(state: StageState) {

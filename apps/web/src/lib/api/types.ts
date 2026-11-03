@@ -676,3 +676,646 @@ export interface TimeMachineLatestResponse {
   verdict_notes?: string | string[] | null;
   offline_fixture_hint?: string;
 }
+
+/** Phase 4.1 — original trader-news/news.py wrap. */
+export interface NewsCheckRequestBody {
+  tickers?: string[];
+  hours?: number;
+  show_all?: boolean;
+  forms?: string;
+  no_sec?: boolean;
+  no_moves?: boolean;
+  move_pct?: number;
+  user_agent?: string;
+  config?: string;
+  offline?: string;
+  now?: string;
+  dry_run?: boolean;
+  persist?: boolean;
+  timeout_sec?: number;
+}
+
+/** Phase 4.1.1 — feed ticker ≠ verified subject for Yahoo RSS. */
+export interface NewsAttribution {
+  feed_ticker?: string | null;
+  subject_verified?: boolean;
+  subject_basis?: string | null;
+  subject_company?: string | null;
+  display_label?: string | null;
+  relevance?: string | null;
+}
+
+export interface NewsItem {
+  id?: string | null;
+  source?: string | null;
+  kind?: "headline" | "filing" | string | null;
+  /** Original engine field: Yahoo/SEC *feed request* symbol — not verified issuer for RSS. */
+  ticker?: string | null;
+  feed_ticker?: string | null;
+  attribution?: NewsAttribution;
+  title?: string | null;
+  summary?: string | null;
+  link?: string | null;
+  link_invalid?: boolean;
+  published_at?: string | null;
+  time?: string | null;
+  touches?: string[];
+  tags?: string[];
+  new?: boolean;
+  form?: string | null;
+  items?: string[];
+  important?: boolean;
+}
+
+export interface NewsMove {
+  ticker: string;
+  price?: number | null;
+  prev_close?: number | null;
+  pct?: number | null;
+  time?: string | null;
+  moving?: boolean;
+}
+
+export interface NewsPayload {
+  checked_at?: string | null;
+  retrieved_at?: string | null;
+  tickers?: string[];
+  items: NewsItem[];
+  moves: NewsMove[];
+  notes: string[];
+  item_count: number;
+  new_count: number;
+  empty: boolean;
+  attribution_summary?: {
+    verified_company_feed?: number;
+    feed_only_unverified?: number;
+    note?: string;
+  };
+}
+
+export interface NewsCheckResponse extends TradeEnvelopeBase {
+  news: NewsPayload;
+  has_new?: boolean;
+  status?: string;
+  fresh?: boolean;
+  from_cache?: boolean;
+  stale?: boolean;
+}
+
+export interface NewsLatestResponse extends TradeEnvelopeBase {
+  news: NewsPayload;
+  has_new?: boolean;
+  status?: string;
+  fresh?: boolean;
+  from_cache?: boolean;
+  stale?: boolean;
+  options?: Record<string, unknown>;
+}
+
+/** Phase 4.2 — original trader-analyst/facts.py wrap. */
+export interface AnalystResearchRequestBody {
+  tickers?: string[];
+  symbol?: string;
+  cik?: string;
+  quarters?: number;
+  no_filings?: boolean;
+  write_metrics?: boolean;
+  metrics_path?: string;
+  user_agent?: string;
+  config?: string;
+  offline?: string;
+  persist?: boolean;
+  timeout_sec?: number;
+}
+
+export interface AnalystFieldMeta {
+  label: string;
+  origin: "reported" | "derived" | string;
+  meaning: string;
+}
+
+export interface AnalystFilingBlock {
+  form?: string | null;
+  filed?: string | null;
+  period?: string | null;
+  accession?: string | null;
+  exhibit?: string | null;
+  index?: string | null;
+  url?: string | null;
+  url_invalid?: boolean;
+  exhibit_invalid?: boolean;
+}
+
+export interface AnalystQuarterRow {
+  end?: string | null;
+  start?: string | null;
+  fiscal?: string | null;
+  derived?: boolean;
+  quarter_derived?: boolean;
+  revenue?: number | null;
+  gross_profit?: number | null;
+  operating_income?: number | null;
+  net_income?: number | null;
+  eps_diluted?: number | null;
+  gross_margin?: number | null;
+  operating_margin?: number | null;
+  net_margin?: number | null;
+  revenue_yoy?: number | null;
+  net_income_yoy?: number | null;
+  eps_yoy?: number | null;
+  filed?: string | null;
+  form?: string | null;
+  field_origins?: Record<string, string>;
+}
+
+export interface AnalystCompany {
+  ticker?: string | null;
+  entity?: string | null;
+  cik?: string | null;
+  rows: AnalystQuarterRow[];
+  ttm?: {
+    revenue?: number | null;
+    net_income?: number | null;
+    eps_diluted?: number | null;
+    field_origins?: Record<string, string>;
+  };
+  concepts?: Record<string, string[]>;
+  filings?: {
+    report?: AnalystFilingBlock | null;
+    earnings_8k?: AnalystFilingBlock | null;
+  } | null;
+  changes?: string[];
+  note?: string | null;
+  missing?: string[];
+  source?: string | null;
+}
+
+export interface AnalystPayload {
+  retrieved_at?: string | null;
+  tickers?: string[];
+  cik?: string | null;
+  companies: AnalystCompany[];
+  company_count: number;
+  empty: boolean;
+  field_catalog?: Record<string, AnalystFieldMeta>;
+  note?: string | null;
+}
+
+export interface AnalystResearchResponse extends TradeEnvelopeBase {
+  analyst: AnalystPayload;
+  status?: string;
+  fresh?: boolean;
+  from_cache?: boolean;
+  stale?: boolean;
+  partial?: boolean;
+  wrote?: { path?: string; exists?: boolean; metrics?: string | null } | null;
+}
+
+export interface AnalystLatestResponse extends TradeEnvelopeBase {
+  analyst: AnalystPayload;
+  status?: string;
+  fresh?: boolean;
+  from_cache?: boolean;
+  stale?: boolean;
+  options?: Record<string, unknown>;
+}
+
+/** Phase 4.4 — original trader-pelosi/ptr.py wrap (House Clerk PTRs). */
+export interface CongressResearchRequestBody {
+  members?: string[];
+  member?: string;
+  year?: number;
+  since?: string;
+  filing_type?: string;
+  limit?: number;
+  offline?: string;
+  symbol?: string;
+  persist?: boolean;
+  timeout_sec?: number;
+}
+
+export interface CongressNewRequestBody {
+  members?: string[];
+  member?: string;
+  year?: number;
+  today?: string;
+  offline?: string;
+  dry_run?: boolean;
+  read?: boolean;
+  tickers?: string[];
+  symbol?: string;
+  persist?: boolean;
+  timeout_sec?: number;
+}
+
+export interface CongressParseRequestBody {
+  text_file?: string;
+  path?: string;
+  filed?: string;
+  tickers?: string[];
+  symbol?: string;
+  persist?: boolean;
+  timeout_sec?: number;
+}
+
+export interface CongressFetchRequestBody {
+  doc_id: string;
+  year?: number;
+  filed?: string;
+  symbol?: string;
+  persist?: boolean;
+  timeout_sec?: number;
+}
+
+export interface CongressFiling {
+  doc_id?: string;
+  type?: string | null;
+  type_name?: string | null;
+  last?: string | null;
+  first?: string | null;
+  name?: string | null;
+  district?: string | null;
+  chamber?: string | null;
+  year?: number | null;
+  filed?: string | null;
+  url?: string | null;
+  url_invalid?: boolean;
+  source?: string | null;
+}
+
+export interface CongressRow {
+  owner?: string | null;
+  owner_name?: string | null;
+  type?: string | null;
+  type_name?: string | null;
+  date?: string | null;
+  notified?: string | null;
+  filed?: string | null;
+  amount?: string | null;
+  amount_low?: number | null;
+  amount_high?: number | null;
+  status?: string | null;
+  account?: string | null;
+  description?: string | null;
+  ticker?: string | null;
+  ticker_verified?: boolean;
+  asset_type?: string | null;
+  asset?: string | null;
+  shares?: number | null;
+  option?: Record<string, unknown> | null;
+  days_to_disclose?: number | null;
+  late?: boolean | null;
+  flagged?: boolean | null;
+  note?: string | null;
+}
+
+export interface CongressReport {
+  name?: string | null;
+  status?: string | null;
+  district?: string | null;
+  chamber?: string | null;
+  doc_id?: string;
+  filed?: string | null;
+  pdf?: string | null;
+  url?: string | null;
+  rows?: CongressRow[];
+  row_count?: number;
+  tickers?: string[];
+  source?: string | null;
+}
+
+export interface CongressPayload {
+  kind?: string;
+  retrieved_at?: string | null;
+  members?: string[];
+  year?: number | null;
+  since?: string | null;
+  filing_type?: string | null;
+  filings?: CongressFiling[];
+  filings_all?: CongressFiling[];
+  filing_count?: number;
+  reports?: CongressReport[];
+  rows?: CongressRow[];
+  row_count?: number;
+  empty?: boolean;
+  chamber?: string | null;
+  offline?: string | null;
+  dry_run?: boolean;
+  doc_id?: string | null;
+  text_file?: string | null;
+  note?: string | null;
+}
+
+export interface CongressResearchResponse extends TradeEnvelopeBase {
+  congress: CongressPayload;
+  status?: string;
+  has_new?: boolean;
+  fresh?: boolean;
+  from_cache?: boolean;
+  stale?: boolean;
+  stdout?: string;
+}
+
+export interface CongressHistoryResponse extends TradeEnvelopeBase {
+  history: { runs: Array<Record<string, unknown>> };
+  status?: string;
+}
+
+export interface CongressImportTextResponse extends TradeEnvelopeBase {
+  path: string;
+  status?: string;
+}
+
+/** Phase 5.1 — original trader-broker/ticket.py (no broker HTTP). */
+export interface TicketItem {
+  index: number;
+  ready?: boolean;
+  live_ready?: boolean;
+  historical_fixture?: boolean;
+  lifecycle?: string;
+  status?: string | null;
+  status_display?: string | null;
+  plain?: string | null;
+  fingerprint?: string | null;
+  fingerprint_match_risk?: boolean;
+  paper?: boolean;
+  broker_label?: string | null;
+  tool?: string | null;
+  tool_input?: Record<string, unknown>;
+  why?: string | null;
+  bracket?: boolean;
+  symbol?: string | null;
+  side?: string | null;
+  qty?: number | null;
+  entry?: number | null;
+  stop?: number | null;
+  target?: number | null;
+  max_loss?: number | null;
+  notional_usd?: number | null;
+  setup?: string | null;
+  flat_by?: string | null;
+  risk_per_share?: number | null;
+  note?: string | null;
+}
+
+export interface TicketsPayload {
+  kind?: string;
+  retrieved_at?: string | null;
+  tickets: TicketItem[];
+  ticket_count: number;
+  ready_count: number;
+  live_ready_count?: number;
+  historical_fixture_count?: number;
+  empty?: boolean;
+  filter_symbol?: string | null;
+  clock?: {
+    clock_pinned?: boolean;
+    pinned_now?: string | null;
+    evaluation_today?: string | null;
+    real_today_ny?: string | null;
+    risk_date?: string | null;
+    risk_now_new_york?: string | null;
+    risk_checked_at?: string | null;
+  };
+  prerequisites?: Record<string, unknown>;
+  effects?: Record<string, unknown>;
+  orders_status?: string | null;
+  orders_created_at?: string | null;
+  orders_source?: string | null;
+  note?: string | null;
+}
+
+export interface TicketsShowResponse extends TradeEnvelopeBase {
+  tickets: TicketsPayload;
+  status?: string;
+  broker_http?: boolean;
+}
+
+export interface TicketsActionResponse extends TradeEnvelopeBase {
+  status?: string;
+  broker_http?: boolean;
+  effects?: Record<string, unknown>;
+  ticket?: TicketItem;
+  stdout?: string;
+  orders?: unknown;
+}
+
+export interface TicketsLogResponse extends TradeEnvelopeBase {
+  log: { text?: string; records?: Array<Record<string, unknown>> };
+  status?: string;
+  broker_http?: boolean;
+}
+
+export interface TicketsHistoryResponse extends TradeEnvelopeBase {
+  history: { runs: Array<Record<string, unknown>> };
+  status?: string;
+}
+
+/** Phase 5.2 — BrokerAdapter (paper reads + preview; no submit). */
+export interface BrokerStatusPayload {
+  provider?: string;
+  connection?: string;
+  paper?: boolean;
+  base_url?: string | null;
+  account_id?: string | null;
+  credentials_configured?: boolean;
+  http_enabled?: boolean;
+  submit_enabled?: boolean;
+  message?: string;
+  as_of?: string;
+  health?: string;
+}
+
+export interface BrokerStatusResponse {
+  status?: string;
+  paper?: boolean;
+  broker: BrokerStatusPayload;
+  config?: Record<string, unknown>;
+  submission_enabled?: boolean;
+  phase?: string;
+  as_of?: string;
+  source?: string;
+}
+
+export interface BrokerAccountResponse {
+  status?: string;
+  paper?: boolean;
+  account: {
+    account_id?: string;
+    status?: string;
+    currency?: string;
+    cash?: number | null;
+    buying_power?: number | null;
+    portfolio_value?: number | null;
+    paper?: boolean;
+    as_of?: string;
+    raw_source?: string;
+  };
+  as_of?: string;
+  source?: string;
+  note?: string;
+}
+
+export interface BrokerOrdersResponse {
+  status?: string;
+  paper?: boolean;
+  orders: Array<Record<string, unknown>>;
+  count: number;
+  as_of?: string;
+  source?: string;
+  app_states?: Array<{ broker_status?: string; app_state?: string }>;
+}
+
+export interface BrokerPositionsResponse {
+  status?: string;
+  paper?: boolean;
+  positions: Array<Record<string, unknown>>;
+  count: number;
+  as_of?: string;
+  source?: string;
+  note?: string;
+}
+
+export interface BrokerPreviewResponse {
+  status?: string;
+  paper?: boolean;
+  preview: {
+    eligible_for_future_submission?: boolean;
+    submission_enabled?: boolean;
+    blocked_reasons?: string[];
+    warnings?: string[];
+    clock?: Record<string, unknown>;
+    ticket?: Record<string, unknown>;
+    engine_risk?: Record<string, unknown>;
+    broker?: Record<string, unknown>;
+    idempotency_key?: string;
+    app_order?: Record<string, unknown> | null;
+    note?: string;
+    as_of?: string;
+  };
+  broker_http_submit?: boolean;
+}
+
+/** Phase 4.3 — original trader-alerts/alerts.py wrap (manual checks only). */
+export interface AlertsAddRequestBody {
+  symbol?: string;
+  above?: number;
+  below?: number;
+  stop?: number;
+  target?: number;
+  pct?: number;
+  opening_bell?: boolean;
+  at?: string;
+  from_plan?: boolean;
+  plan?: string;
+  label?: string;
+  before_close?: boolean;
+  date?: string;
+  direction?: "up" | "down";
+  rearm?: boolean;
+  note?: string;
+  id?: string;
+}
+
+export interface AlertsCheckRequestBody {
+  source?: "yahoo" | "stooq";
+  offline?: string;
+  now?: string;
+  no_write?: boolean;
+  persist?: boolean;
+  symbol?: string;
+}
+
+export interface AlertRule {
+  id: string;
+  type?: string | null;
+  symbol?: string | null;
+  price?: number | null;
+  pct?: number | null;
+  direction?: string | null;
+  at?: string | null;
+  label?: string | null;
+  before_close?: boolean | null;
+  date?: string | null;
+  rearm?: boolean | null;
+  note?: string | null;
+  status?: "armed" | "triggered" | string;
+  rung_at?: string | null;
+  engine_fields?: Record<string, unknown>;
+}
+
+export interface AlertsPayload {
+  rules: AlertRule[];
+  rule_count: number;
+  triggered_count: number;
+  empty: boolean;
+  rung?: Record<string, string>;
+  retrieved_at?: string | null;
+  note?: string | null;
+}
+
+export interface AlertRing {
+  id?: string;
+  symbol?: string;
+  message?: string;
+}
+
+export interface AlertsCheckPayload {
+  evaluated_at?: string | null;
+  market?: Record<string, unknown>;
+  rings: AlertRing[];
+  rings_all?: AlertRing[];
+  ring_count: number;
+  errors: string[];
+  quotes: Record<string, number | { price?: number } | unknown>;
+  quotes_all?: Record<string, unknown>;
+  empty_rings: boolean;
+  note?: string | null;
+}
+
+export interface AlertsListResponse extends TradeEnvelopeBase {
+  alerts: AlertsPayload;
+  status?: string;
+}
+
+export interface AlertsAddResponse extends TradeEnvelopeBase {
+  alerts?: AlertsPayload;
+  status?: string;
+  stdout?: string;
+}
+
+export interface AlertsCheckResponse extends TradeEnvelopeBase {
+  check: AlertsCheckPayload;
+  rang?: boolean;
+  status?: string;
+  fresh?: boolean;
+  from_cache?: boolean;
+  stale?: boolean;
+}
+
+export interface AlertsHistoryResponse extends TradeEnvelopeBase {
+  history: {
+    engine_rung_events: Array<{
+      source?: string;
+      id?: string;
+      symbol?: string | null;
+      rung_at?: string | null;
+    }>;
+    app_checks: Array<Record<string, unknown>>;
+    latest_check?: Record<string, unknown> | null;
+  };
+  status?: string;
+  fresh?: boolean;
+  stale?: boolean;
+}
+
+export interface AlertsClockResponse extends TradeEnvelopeBase {
+  market: Record<string, unknown>;
+  status?: string;
+}
+
+export interface AlertsQuoteResponse extends TradeEnvelopeBase {
+  quotes: Record<string, { price?: number; prev_close?: number; time?: string; source?: string }>;
+  errors: string[];
+  status?: string;
+}

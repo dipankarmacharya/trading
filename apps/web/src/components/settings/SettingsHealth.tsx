@@ -122,10 +122,12 @@ export function SettingsHealth() {
 
       <BeginnerGuide>
         <p>
-          Settings in Phase 2.1 is a <strong>health mirror</strong>, not a broker
-          credential form. Paper mode is enforced by the API. Change SEC user-agent and
-          budget limits in <strong>trader/config.json</strong> on the server — never paste
-          API keys into the browser.
+          This page is a <strong>health mirror</strong>, not a broker credential form.
+          Paper mode is enforced by the API. Prefer{" "}
+          <span className="font-mono">./scripts/dev-start.sh</span> /{" "}
+          <span className="font-mono">dev-stop.sh</span> for local Mac startup. Change SEC
+          user-agent and budget limits in <strong>trader/config.json</strong> on the server —
+          never paste API keys into the browser. See <strong>TRADEROS_USER_GUIDE.md</strong>.
         </p>
       </BeginnerGuide>
     </div>

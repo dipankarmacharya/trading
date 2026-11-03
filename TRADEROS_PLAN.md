@@ -1,6 +1,6 @@
 # TraderOS AI — Implementation Plan
 
-**Status:** Phase 0–1 complete. **Phase 2.1–2.4 done**. **Phase 3.1 charts done**. **Phase 3.2 Time Machine done**. **Phase 3.3 unified research workspace done** (`/analyze` hero chart + trade summary + evidence flow + TM insights; MC header resolves engine `window`/`until`). Next: Phase 3.4+ / deferred APIs. Tickets UI still needs ticket API wrap.  
+**Status:** Phase 0–**5.5 done**. Independent QA findings repaired (broker ledger race, tickets copy, charts auto-load, journal session mode, offline chart errors). Hydration “1 Issue” under Cursor automation attributed to `data-cursor-ref` injection — not app code. Do not start a further phase until requested.  
 **Foundation:** [Jakeschincariol/day-trader-skill](https://github.com/Jakeschincariol/day-trader-skill) @ `3d0f4ef` (MIT, v2.0.0)  
 **Contracts:** see [`TOOL_CONTRACTS.md`](./TOOL_CONTRACTS.md) (authoritative CLI I/O)  
 **Integrity:** see [`ENGINE_INTEGRITY.md`](./ENGINE_INTEGRITY.md)  
@@ -232,7 +232,9 @@ Visual direction: charcoal/zinc (`#0B0E11` / `#12161C`), hairline borders, monos
 | `/timemachine` Simulation | **two panels:** Monte Carlo vs History + verdict | timemachine |
 | `/risk` Risk & sizing | size limits + PASS/BLOCK | budget + risk |
 | `/tickets` **Ticket review & approval** | plain-English ticket, fingerprint, READY/BLOCK, typed yes/no, audit log | broker `show`/`approve`/`decline`/`log` + risk |
-| `/news` News & earnings | headlines, 8-K, facts | news + analyst |
+| `/broker` **Paper broker desk** | provider/status, account, open orders, positions, order preview; Submit disabled | BrokerAdapter (app) — not ticket.py |
+| `/news` News & catalysts | headlines, 8-K | news |
+| `/analyst` Company Analyst | SEC XBRL quarters, margins, TTM, filings | analyst `facts.py` |
 | `/congress` **Congress / Pelosi research** | member filter, new filings, PTR rows, delay caveat, portfolio flags | pelosi `index`/`new`/`fetch`/`parse` |
 | `/alerts` Alerts & watchlists | rules, ring log, saved lists | alerts + SQLite |
 | `/journal` Paper journal | fills, max loss, notes | broker state + SQLite |
@@ -309,19 +311,29 @@ Overview, scanner, analyze, signals, plan, risk, **tickets** — progressively w
 1. **3.1 Interactive candlestick charts — done** (Yahoo v8 read-only adapter, Lightweight Charts UI, OR/entry/stop/target overlays from workspace artifacts only)
 2. **3.2 Time Machine — done** (`timemachine.py run` job + latest artifact; `/timemachine` MC vs History panels; no engine changes)
 3. **3.3 Unified research workspace — done** (extend `/analyze`: scanner→entry→chart→plan→size→risk→TM evidence flow; Sim vs History side-by-side; resolve MC header from full `timemachine.mc` so seed/window/until are not blank; symbol-bound consistency; no confidence scoring)
-4. **3.4** — not started (do not implement in the 3.3 pass)
+4. **3.4 Integration / reliability / polish — done** (Sidebar pathname hydration fix; AbortController + request-generation stale guards; preserve prior TM on failure; denser `/analyze` layout; Phase 3.4 E2E TSLA fixture workflow with 10k TM; docs). Stop before Phase 4.
+5. **3.4.1 Follow-ups — done** (`data-cursor-ref` hydration attributed to Cursor browser tooling — not app code; TM cutoff labeling: engine default 16:00 vs plan `flat_by` 15:55 → `--until` mapping exposed in API `cutoff` meta + UI). Stop before Phase 4.
 
 ### Phase 4 — Alerts, news, analyst, congress polish
 
-Scheduler for news/alerts/pelosi; deepen `/news` and `/congress`.
+1. **4.1 News & Market Catalysts — done** (`POST /api/news/check` + `/research` alias + `GET /api/news/latest`; `/news` workbench; `/analyze` independent news stage; offline fixtures; no engine edits; news never mutates technical signals).
+2. **4.1.1 News attribution / relevance labeling — done** (Yahoo RSS feed ticker ≠ verified subject; UI “Returned by SYM feed”; SEC filings = verified company feed; no silent drops/relabels; optional SEC-only display filter).
+3. **4.2 Company Analyst — done** (`POST /api/analyst/research` + `GET /api/analyst/latest` + `GET /api/analyst/{symbol}`; `/analyst` workbench; `/analyze` independent Company Analyst stage; offline AAPL/KO fixtures; reported vs derived labeling; no ratings/valuations invented; fundamentals never mutate technical signals).
+4. **4.3 Alerts & Monitoring — done** (`GET/POST /api/alerts`, `POST /check|reset|quote|from-plan`, `GET /clock|history|check/latest`; `/alerts` desk; `/analyze` Stage 9; offline fixtures; **manual checks only** — no continuous scheduler, no external notifications, no delete inventing, rings never auto-trade).
+5. **4.4 Congressional Disclosures — done** (`POST /api/congress/research|new|parse|fetch|import-text`, `GET /latest|history`; `/congress` desk; `/analyze` Stage 10; offline `2026FD.zip` + PTR text fixtures; amounts stay ranges; no invented tickers; Senate EFD not automated; disclosures never become trade signals). Scheduler / tickets remain Phase 5+.
 
 ### Phase 5 — Paper broker
 
-After ticket approval → Alpaca **paper** only → journal. Flatten-by-close with explicit yes.
+1. **5.1 Paper ticket management — done** (`GET/POST /api/tickets*`; typed yes via `ticket.py approve`; decline/flatten/log/result/fill ledger; `/tickets` + `/analyze` Stage 11; local ledger only; risk PASS ≠ authorization).
+2. **5.2 Paper BrokerAdapter — done** (reads + preview; Alpaca paper optional reads; generic submit disabled).
+3. **5.3 Mock SIMULATED execution — done** (`MockPaperBroker` durable ledger; `POST /api/broker/mock/preview|/submit`; cancel + simulate-fill; bracket parent+OCO children; buying-power/cash; `/broker` two-step confirm; `/journal`; `/analyze` Stage 13; HISTORICAL SIMULATION isolated ledger; **Alpaca/real submit still 403**). Historical mock approval prerequisite: isolated `POST /api/tickets/historical/{prepare,show,approve}` writes `trader/state/historical_simulation/{orders,risk,broker}.json` only — never production ledgers; hist yes authorizes historical mock submit only.
+4. **5.3.1 Mock accounting & OCO integrity — done** (`GET /api/broker/mock/account` ledger-scoped cash/BP; `/broker` uses selected ledger; OCO sibling cancel/qty sync; reconcile cash/OCO checks; no ledger rewrite of existing hist fill).
+5. **5.4 Final reliability / security / GUI audit — done** (11-skill matrix; E2E workflow audit; mock/OCO/security regression; account mapping; startup scripts `scripts/dev-*.sh`; `TRADEROS_USER_GUIDE.md`; docs refresh; full backend + engine + frontend regression).
+6. **5.5 Independent QA findings repair — done** (Broker hist/live fetch generation + AbortSignal + clear-on-toggle; Tickets Phase 5.5 copy; Charts URL auto-load + fetch races; Journal session mode + clear-on-toggle; `offline=1` chart error clarity; Cursor `data-cursor-ref` hydration badge documented as non-app; regression helper `check-broker-ledger-race.mjs`).
 
-### Phase 6 — Polish
+### Phase 6 — Deferred
 
-Data-health, empty/partial states, offline demo with fixtures, E2E Oct 19 TSLA reel.
+Optional future polish only when requested (deployment hardening, optional Alpaca paper submit under explicit product decision — **not started**).
 
 ---
 
@@ -392,10 +404,10 @@ Phase 1 **core trade pipeline** Steps 1–5 complete. Deferred wraps remain in �
 - [ ] Time Machine: `run` (job) / optional `chart`; persist `--write`; return `mc` and `history` separately
 - [x] Budget: plan sizing `--write`/`--json`; reject inventing `--offline`
 - [x] Risk: `--json` / `--no-write`; no `--write` flag
-- [ ] Broker tickets: `show` / `approve` / `decline` / `log` (+ stub routes for flatten/fill/result)
+- [x] Broker tickets: `show` / `approve` / `decline` / `log` (+ flatten/fill/result ledger; no HTTP) (Phase 5.1)
 - [ ] Alerts: `clock` / `quote` / `check` / `add --from-plan` minimum (smoke `clock` only via `/api/tools/smoke`)
 - [ ] Analyst: `facts.py --json` with SEC UA handling
-- [ ] Congress: `ptr.py index|new|fetch|parse` with `--json` / `--dry-run` where valid
+- [x] Congress: `ptr.py index|new|fetch|parse` with `--json` / `--dry-run` where valid (Phase 4.4)
 
 ### 10.3 Safety gates in Phase 1
 
@@ -410,7 +422,8 @@ Phase 1 **core trade pipeline** Steps 1–5 complete. Deferred wraps remain in �
 
 - [ ] Next.js feature pages (Phase 2+)
 - [ ] Candlestick chart adapter (Phase 3)
-- [ ] Alpaca/IBKR network trading (Phase 5)
+- [x] Paper BrokerAdapter reads + preview (Phase 5.2; submit deferred to 5.3)
+- [ ] Alpaca/IBKR paper order submission (Phase 5.3)
 - [ ] Indicator voting / new strategies (**never**)
 
 ---

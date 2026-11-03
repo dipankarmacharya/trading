@@ -183,20 +183,25 @@ def assert_engine_script(tool: str, root: Optional[Path] = None) -> Path:
 
 
 def assert_paper_only(root: Optional[Path] = None) -> None:
+    """Enforce paper workspace. Phase 5.2 may enable paper HTTP *reads*.
+
+    Live endpoints and order submission are blocked separately
+    (broker config + allow_broker_submit=False).
+    """
     from .settings import get_settings
     from .workspace import ensure_workspace, read_config
 
     settings = get_settings()
-    if settings.allow_broker_http:
-        raise ToolAPIError(
-            "broker_forbidden",
-            "broker HTTP is disabled for Phase 1 (paper-only)",
-            status_code=403,
-        )
     if not settings.paper_only:
         raise ToolAPIError(
             "paper_required",
-            "paper_only setting is required for Phase 1",
+            "paper_only setting is required",
+            status_code=403,
+        )
+    if settings.allow_broker_submit:
+        raise ToolAPIError(
+            "broker_submit_forbidden",
+            "allow_broker_submit must remain false until Phase 5.3",
             status_code=403,
         )
     status = ensure_workspace(root, force_paper=True, create_config=True)

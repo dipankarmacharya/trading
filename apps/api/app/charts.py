@@ -122,8 +122,31 @@ def _read_text(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
+_OFFLINE_BOOLEAN_FLAGS = frozenset(
+    {"1", "0", "true", "false", "yes", "no", "on", "off", "t", "f"},
+)
+
+# Documented TSLA reel path for error hints (not auto-loaded from boolean flags).
+_OFFLINE_FIXTURE_HINT = (
+    "engine/day-trader-skill/tests/fixtures/trader-entry/TSLA-2026-10-19-5m.json"
+)
+
+
 def _resolve_offline(root: Path, offline: str, symbol: str) -> Path:
-    resolved = safe_resolve_path(root, offline, label="offline", must_exist=False)
+    raw = (offline or "").strip()
+    if not raw:
+        raise ToolAPIError("prerequisite", "offline path required", status_code=400)
+    # Callers sometimes pass offline=1 / offline=true as a boolean flag.
+    # That is not a fixture path — reject with a clear message (no path leakage).
+    if raw.lower() in _OFFLINE_BOOLEAN_FLAGS:
+        raise ToolAPIError(
+            "prerequisite",
+            "offline must be a fixture file path relative to the workspace "
+            f"(example: {_OFFLINE_FIXTURE_HINT}), not a boolean flag like "
+            f"offline={raw!r}",
+            status_code=400,
+        )
+    resolved = safe_resolve_path(root, raw, label="offline", must_exist=False)
     if not resolved:
         raise ToolAPIError("prerequisite", "offline path required", status_code=400)
     path = Path(resolved)
@@ -141,11 +164,16 @@ def _resolve_offline(root: Path, offline: str, symbol: str) -> Path:
                 return cand
         raise ToolAPIError(
             "missing_data",
-            f"no offline chart file for {symbol} in {offline}",
+            f"no offline chart file for {symbol} under the given offline directory",
             status_code=404,
         )
     if not path.is_file():
-        raise ToolAPIError("missing_data", f"no offline chart file {offline}", status_code=404)
+        raise ToolAPIError(
+            "missing_data",
+            "offline chart fixture not found for this request "
+            "(pass a valid relative fixture path, not a boolean)",
+            status_code=404,
+        )
     return path
 
 
