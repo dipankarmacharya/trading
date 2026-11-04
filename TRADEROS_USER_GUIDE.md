@@ -39,7 +39,25 @@ The API binds **127.0.0.1 only**. Do not expose it publicly without auth/TLS.
 
 ---
 
-## 2. How to scan stocks
+## 2. AI Research Agent (beginner chat)
+
+Prefer asking questions instead of visiting every desk:
+
+1. Open **AI Assistant** in the left sidebar (`/agent`), or go to http://127.0.0.1:3000/agent  
+2. Keep mode on **Offline classroom** for the Oct 19 2026 demo.  
+3. Click a suggested question (e.g. **Analyze TSLA (fixture)**) or type your own.  
+4. Read the plain-English answer first; open **Technical details** for tools and evidence.  
+5. Follow-ups stay in the same session (e.g. “Why did the entry pass?”).  
+6. **Reset chat** clears the session. Switching to **Live research** starts a fresh session so fixture numbers cannot look “current.”
+
+The Agent cannot approve tickets, submit orders, simulate fills, or change risk settings.  
+Numbers are verified by the backend against tool evidence — the UI does not invent prices.
+
+More detail: `TRADEROS_AGENT_UI.md`.
+
+---
+
+## 3. How to scan stocks
 
 1. Open **Market Scanner** (`/scanner`).
 2. Choose Daily Scan or Opening Range Breakout.
@@ -51,7 +69,7 @@ Scanner results come from original `scan.py` — not invented UI scores.
 
 ---
 
-## 3. Charts and research
+## 4. Charts and research
 
 - **Charts** (`/charts/TSLA`): OHLCV candles + plan overlays from saved plans.
 - **Stock Analysis** (`/analyze`): guided stages for one symbol.
@@ -63,7 +81,7 @@ Always read the **source / as-of / offline** labels. Fixture data is historical,
 
 ---
 
-## 4. Entry and exit decisions
+## 5. Entry and exit decisions
 
 - **Signals / Entry**: original `entry.py` → WAITING / TRIGGERED / EXPIRED.
 - **Plan / Exit**: original `exit.py` → stop, target, flat-by plan.
@@ -72,7 +90,7 @@ TRIGGERED means a bar-close rule fired. It is **not** a buy order and **not** br
 
 ---
 
-## 5. Position sizing and risk
+## 6. Position sizing and risk
 
 1. **Budget / size** (`size.py`) → share count into `trader/orders.json`.
 2. **Risk check** (`check.py`) → PASS or BLOCK into `trader/state/risk.json`.
@@ -81,7 +99,7 @@ TRIGGERED means a bar-close rule fired. It is **not** a buy order and **not** br
 
 ---
 
-## 6. Interpreting Time Machine
+## 7. Interpreting Time Machine
 
 Time Machine shows two separate ideas:
 
@@ -92,7 +110,7 @@ Never merge them into a single “win probability.”
 
 ---
 
-## 7. Paper tickets (approve without a broker)
+## 8. Paper tickets (approve without a broker)
 
 1. Open **Paper Tickets** (`/tickets`) or Analyze Stage 11.
 2. Preview tickets — READY needs risk PASS + matching fingerprint for the evaluation day.
@@ -102,7 +120,7 @@ Never merge them into a single “win probability.”
 
 ---
 
-## 8. Historical simulated orders
+## 9. Historical simulated orders
 
 For the Oct 19 2026 TSLA fixture without touching production trading ledgers:
 
@@ -119,7 +137,7 @@ Normal (non-historical) mock uses a separate live mock ledger.
 
 ---
 
-## 9. Orders, positions, and journal
+## 10. Orders, positions, and journal
 
 On `/broker` with the correct mode selected:
 
@@ -135,7 +153,7 @@ Charts: opening `/charts/TSLA` auto-loads the offline fixture when that checkbox
 
 ---
 
-## 10. Original GitHub repo vs TraderOS
+## 11. Original GitHub repo vs TraderOS
 
 | Original day-trader-skill | TraderOS adds |
 | --- | --- |
@@ -148,7 +166,7 @@ Charts: opening `/charts/TSLA` auto-loads the offline fixture when that checkbox
 
 ---
 
-## 11. Still unavailable
+## 12. Still unavailable
 
 - Live brokerage order placement (Alpaca/IBKR POST).
 - Alpaca paper **submit** (forced off).

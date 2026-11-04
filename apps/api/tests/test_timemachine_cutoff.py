@@ -133,17 +133,46 @@ class CutoffApiMappingTests(unittest.TestCase):
         self.client = TestClient(main_mod.app)
 
     def tearDown(self):
+        """Join/cancel jobs and close DB before deleting the temp workspace.
+
+        Intermittent OSError [Errno 66] Directory not empty was caused by
+        TemporaryDirectory.cleanup() racing residual job/DB file handles —
+        not concealed: we shut down the queue, close connections, then retry
+        rmtree only for Errno 66, re-raising if the tree still cannot be removed.
+        """
+        import shutil
+        import time
+        import importlib
+
         self.client.close()
         from app.db.connection import reset_db_cache
         from app.jobs import JOB_QUEUE
+        import app.main as main_mod
 
+        try:
+            JOB_QUEUE.shutdown(wait_sec=1.0)
+        except Exception:  # noqa: BLE001 — best-effort drain before delete
+            pass
         JOB_QUEUE.clear()
         reset_db_cache()
         os.environ.pop("TRADEROS_ROOT", None)
-        self._tmp.cleanup()
-        import importlib
-        import app.main as main_mod
-
+        path = self._tmp.name
+        # Prevent TemporaryDirectory __del__ from racing a second cleanup
+        self._tmp._finalizer.detach()  # type: ignore[attr-defined]
+        last_err: Exception | None = None
+        for attempt in range(8):
+            try:
+                shutil.rmtree(path)
+                last_err = None
+                break
+            except OSError as exc:
+                last_err = exc
+                # macOS: directory not empty while a handle is releasing
+                if getattr(exc, "errno", None) != 66:
+                    raise
+                time.sleep(0.025 * (attempt + 1))
+        if last_err is not None:
+            raise last_err
         importlib.reload(main_mod)
 
     def test_workspace_plan_maps_flat_by_into_argv(self):

@@ -19,7 +19,8 @@ from .history import get_run, get_scan_history, list_runs, list_scan_history
 from .jobs import JOB_QUEUE, JobConflictError, JobNotFoundError
 from .lock import WorkspaceLock
 from .paths import TOOL_SCRIPTS, engine_dir, list_skills, read_engine_sha, repo_root
-from .scanner import ScannerAPIError, enqueue_scanner, load_watchlist
+from .agent.routes import router as agent_router
+from .scanner import ScannerAPIError, enqueue_scanner, load_universe, load_watchlist
 from .schemas import (
     AlertsAddRequest,
     AlertsCheckRequest,
@@ -171,6 +172,9 @@ app.add_middleware(
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Accept"],
 )
+
+# Phase 6.1 — deterministic agent registry + playbooks (no LLM / no chat UI)
+app.include_router(agent_router)
 
 
 def _http_tool_error(exc: ToolAPIError | ScannerAPIError, what: str) -> HTTPException:
@@ -415,6 +419,34 @@ def get_watchlist() -> dict[str, Any]:
             "watchlist may be stale — re-run scanner before acting",
         ],
         "watchlist": data,
+    }
+
+
+@app.get("/api/universe")
+def get_universe() -> dict[str, Any]:
+    """Symbol list for UI pickers — from trader/universe.txt (+ recent watchlist hits)."""
+    try:
+        data = load_universe()
+    except ScannerAPIError as exc:
+        raise _http_scanner_error(exc) from exc
+    unconfirmed: list[str] = [
+        "Symbols come from the original scanner universe file, not TradingView.",
+    ]
+    if not data.get("exists") or int(data.get("count") or 0) == 0:
+        unconfirmed.append("Universe empty — run Refresh stock universe on /scanner (or offline fixture).")
+    return {
+        "what": "loaded trader/universe.txt for symbol pickers",
+        "why": "UI dropdowns should list project universe tickers instead of free-typed guesses",
+        "data_used": {
+            "path": data.get("path"),
+            "favorites_path": data.get("favorites_path"),
+            "exists": data.get("exists"),
+            "count": data.get("count"),
+            "favorites_count": len(data.get("favorites") or []),
+            "recent_count": len(data.get("recent") or []),
+        },
+        "unconfirmed": unconfirmed,
+        "universe": data,
     }
 
 

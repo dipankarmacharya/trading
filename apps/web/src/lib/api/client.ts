@@ -54,8 +54,15 @@ import {
   type RiskCheckResponse,
   type ScannerJobEnqueueResponse,
   type UniverseScanRequestBody,
+  type UniverseResponse,
   type WatchlistResponse,
   type WorkspaceStatus,
+  type AgentDataMode,
+  type AgentMessageResponse,
+  type AgentProviderResponse,
+  type AgentResetResponse,
+  type AgentSessionCreateResponse,
+  type AgentSessionGetResponse,
 } from "@/lib/api/types";
 
 export type FetchResult<T> =
@@ -209,6 +216,8 @@ export const api = {
     ),
   watchlist: (baseUrlOrOpts?: string | RequestOptions) =>
     request<WatchlistResponse>("/api/watchlist", undefined, asOpts(baseUrlOrOpts)),
+  universe: (baseUrlOrOpts?: string | RequestOptions) =>
+    request<UniverseResponse>("/api/universe", undefined, asOpts(baseUrlOrOpts)),
   scannerUniverse: (body?: UniverseScanRequestBody, baseUrlOrOpts?: string | RequestOptions) =>
     request<ScannerJobEnqueueResponse>(
       "/api/scanner/universe",
@@ -881,6 +890,62 @@ export const api = {
       asOpts(baseUrlOrOpts),
     );
   },
+
+  // --- Phase 6.2/6.3 agent conversation ---
+  agentProvider: (baseUrlOrOpts?: string | RequestOptions) =>
+    request<AgentProviderResponse>("/api/agent/provider", undefined, asOpts(baseUrlOrOpts)),
+
+  agentCreateSession: (
+    body?: {
+      mode?: AgentDataMode | string;
+      clock_now?: string | null;
+      bound_symbol?: string | null;
+    },
+    baseUrlOrOpts?: string | RequestOptions,
+  ) =>
+    request<AgentSessionCreateResponse>("/api/agent/session", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: body?.mode ?? "offline_fixture",
+        clock_now: body?.clock_now ?? null,
+        bound_symbol: body?.bound_symbol ?? null,
+      }),
+    }, asOpts(baseUrlOrOpts)),
+
+  agentGetSession: (sessionId: string, baseUrlOrOpts?: string | RequestOptions) =>
+    request<AgentSessionGetResponse>(
+      `/api/agent/session/${encodeURIComponent(sessionId)}`,
+      undefined,
+      asOpts(baseUrlOrOpts),
+    ),
+
+  agentSendMessage: (
+    sessionId: string,
+    message: string,
+    opts?: { cancel?: boolean; signal?: AbortSignal },
+    baseUrlOrOpts?: string | RequestOptions,
+  ) =>
+    request<AgentMessageResponse>(
+      `/api/agent/session/${encodeURIComponent(sessionId)}/message`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message,
+          cancel: Boolean(opts?.cancel),
+        }),
+        signal: opts?.signal,
+      },
+      asOpts(baseUrlOrOpts),
+    ),
+
+  agentResetSession: (sessionId: string, baseUrlOrOpts?: string | RequestOptions) =>
+    request<AgentResetResponse>(
+      `/api/agent/session/${encodeURIComponent(sessionId)}/reset`,
+      { method: "POST" },
+      asOpts(baseUrlOrOpts),
+    ),
 };
 
 export { API_BASE_URL };

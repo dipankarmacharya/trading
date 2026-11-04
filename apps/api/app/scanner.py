@@ -78,6 +78,87 @@ def _is_hard_failure(run_exit: int, parsed: Any, stderr: str, timed_out: bool, c
     return run_exit not in (0, 1)
 
 
+def _parse_symbol_name_file(path: Path) -> list[dict[str, str]]:
+    """Parse SYMBOL|Name lines; skip blanks/comments; dedupe by symbol."""
+    if not path.is_file():
+        return []
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ScannerAPIError(
+            "universe_unreadable",
+            f"{path.name} could not be read: {exc}",
+            status_code=500,
+        ) from exc
+    rows: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if "|" in line:
+            sym_raw, name = line.split("|", 1)
+        else:
+            sym_raw, name = line, ""
+        sym = sym_raw.strip().upper()
+        if not sym or sym in seen:
+            continue
+        seen.add(sym)
+        rows.append({"symbol": sym, "name": name.strip()})
+    return rows
+
+
+def load_universe(root: Path | None = None) -> dict[str, Any]:
+    """Read trader/universe.txt + pinned trader/favorites.txt + recent watchlist hits.
+
+    Favorites always surface for UI pickers (mega-caps like NVDA) even if universe is
+    a tiny classroom file. Missing favorites are merged into the returned symbols list
+    (does not rewrite disk here — workspace favorites.txt is the seed).
+    """
+    root = (root or repo_root()).resolve()
+    ws = workspace_dir(root)
+    path = ws / "universe.txt"
+    fav_path = ws / "favorites.txt"
+    favorites = _parse_symbol_name_file(fav_path)
+    symbols = _parse_symbol_name_file(path)
+    exists = path.is_file()
+
+    # Ensure favorites appear in the flat symbols list for scanners / consumers.
+    have = {row["symbol"] for row in symbols}
+    for row in favorites:
+        if row["symbol"] not in have:
+            symbols.append(dict(row))
+            have.add(row["symbol"])
+
+    recent: list[dict[str, str]] = []
+    recent_seen: set[str] = set()
+    try:
+        wl = load_watchlist(root)
+    except ScannerAPIError:
+        wl = None
+    if isinstance(wl, dict):
+        hits = wl.get("hits") if isinstance(wl.get("hits"), list) else []
+        name_by = {row["symbol"]: row["name"] for row in symbols}
+        for hit in hits:
+            if not isinstance(hit, dict):
+                continue
+            sym = str(hit.get("symbol") or "").strip().upper()
+            if not sym or sym in recent_seen:
+                continue
+            recent_seen.add(sym)
+            recent.append({"symbol": sym, "name": name_by.get(sym, "")})
+
+    return {
+        "path": "trader/universe.txt",
+        "favorites_path": "trader/favorites.txt",
+        "exists": exists or bool(favorites),
+        "count": len(symbols),
+        "symbols": symbols,
+        "favorites": favorites,
+        "recent": recent,
+    }
+
+
 def load_watchlist(root: Path | None = None) -> dict[str, Any]:
     root = (root or repo_root()).resolve()
     path = workspace_dir(root) / "watchlist.json"

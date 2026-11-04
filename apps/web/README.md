@@ -1,6 +1,6 @@
 # TraderOS Web (`apps/web`)
 
-Phase **5.5** — Local paper research workstation (mock SIMULATED broker + journal; QA race/copy/auto-load repairs). Prefer repo `./scripts/dev-start.sh` for Mac startup. See root `TRADEROS_USER_GUIDE.md`.
+Phase **6.3** — Local paper research workstation + **AI Assistant** conversational GUI (`/agent`). Prefer repo `./scripts/dev-start.sh` for Mac startup. See root `TRADEROS_USER_GUIDE.md` and `TRADEROS_AGENT_UI.md`.
 
 ## Stack
 
@@ -25,11 +25,22 @@ npm run dev
 ```
 
 - UI: http://127.0.0.1:3000  
+- **AI Assistant:** http://127.0.0.1:3000/agent  
 - Scanner: http://127.0.0.1:3000/scanner  
 - Analysis: http://127.0.0.1:3000/analyze  
 - Charts: http://127.0.0.1:3000/charts/TSLA  
 - Time Machine: http://127.0.0.1:3000/timemachine?symbol=TSLA  
 - Paper Broker: http://127.0.0.1:3000/broker  
+
+### AI Assistant quick start
+
+1. Open `/agent` (sidebar **AI Assistant**).  
+2. Keep **Offline classroom** mode.  
+3. Click **Analyze TSLA (fixture)** or type a question.  
+4. Expand **Technical details** for tools/evidence.  
+5. Use **Reset chat** to clear the session.  
+
+The UI uses the deterministic provider only in this phase (no paid model keys).  
 
 
 ## How to run a scan

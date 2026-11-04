@@ -331,9 +331,11 @@ Overview, scanner, analyze, signals, plan, risk, **tickets** — progressively w
 5. **5.4 Final reliability / security / GUI audit — done** (11-skill matrix; E2E workflow audit; mock/OCO/security regression; account mapping; startup scripts `scripts/dev-*.sh`; `TRADEROS_USER_GUIDE.md`; docs refresh; full backend + engine + frontend regression).
 6. **5.5 Independent QA findings repair — done** (Broker hist/live fetch generation + AbortSignal + clear-on-toggle; Tickets Phase 5.5 copy; Charts URL auto-load + fetch races; Journal session mode + clear-on-toggle; `offline=1` chart error clarity; Cursor `data-cursor-ref` hydration badge documented as non-app; regression helper `check-broker-ledger-race.mjs`).
 
-### Phase 6 — Deferred
+### Phase 6 — Conversational agent (paper desk orchestrator)
 
-Optional future polish only when requested (deployment hardening, optional Alpaca paper submit under explicit product decision — **not started**).
+1. **6.0 Architecture & tool audit — done** — agent architecture docs.
+2. **6.1 Safe tool registry & deterministic playbooks — done** — `apps/api/app/agent/` + `/api/agent/*`; see `TRADEROS_AGENT_TOOL_REGISTRY.md`, `TRADEROS_AGENT_PLAYBOOKS.md`. No LLM/GUI; submit stays 403.
+3. **6.2+** — LLM orchestration / chat UI / eval harness — **not started**.
 
 ---
 

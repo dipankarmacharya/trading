@@ -8,6 +8,7 @@ import type { OhlcReadout } from "@/components/charts/CandlestickChart";
 import { ErrorDisplay } from "@/components/ui/ErrorDisplay";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { SymbolPicker } from "@/components/ui/SymbolPicker";
 import { api } from "@/lib/api/client";
 import type { ChartResponse } from "@/lib/api/types";
 import {
@@ -173,12 +174,22 @@ export function ChartWorkbench({ initialSymbol }: { initialSymbol?: string }) {
             <span className="font-mono text-[10px] uppercase tracking-wider text-terminal-muted">
               Symbol
             </span>
-            <input
-              className="field"
+            <SymbolPicker
               value={symbolInput}
-              onChange={(e) => setSymbolInput(e.target.value.toUpperCase())}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") bind();
+              onChange={(s) => {
+                setSymbolInput(s);
+                const next = normalizeSymbol(s);
+                if (!next) return;
+                if (typeof window !== "undefined") {
+                  window.history.replaceState(
+                    null,
+                    "",
+                    `/charts/${encodeURIComponent(next)}`,
+                  );
+                }
+                if (next === "TSLA") setOffline(true);
+                if (next === symbol) void load();
+                else setSymbol(next);
               }}
             />
           </label>

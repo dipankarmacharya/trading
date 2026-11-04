@@ -20,6 +20,14 @@ export const NAV_ITEMS: NavItem[] = [
     description: "System health, workspace status, and recent execution history.",
   },
   {
+    href: "/agent",
+    label: "AI Assistant",
+    short: "AI",
+    availability: "live",
+    description:
+      "Conversational research agent — plain English over allowlisted playbooks (Phase 6.3).",
+  },
+  {
     href: "/scanner",
     label: "Market Scanner",
     short: "SC",

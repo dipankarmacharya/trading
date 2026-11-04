@@ -6,6 +6,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorDisplay } from "@/components/ui/ErrorDisplay";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { SymbolPicker } from "@/components/ui/SymbolPicker";
 import { api } from "@/lib/api/client";
 import type {
   BrokerAccountResponse,
@@ -345,10 +346,10 @@ export function BrokerWorkbench({
       <div className="flex flex-wrap gap-3 items-end">
         <label className="block">
           <span className="font-mono text-[10px] uppercase text-terminal-muted">Symbol</span>
-          <input
-            className="mt-1 block w-28 rounded border border-terminal-border bg-terminal-bg px-2 py-1.5 font-mono text-sm"
+          <SymbolPicker
+            className="mt-1 w-40"
             value={symbol}
-            onChange={(e) => setSymbol(e.target.value.toUpperCase())}
+            onChange={setSymbol}
             disabled={Boolean(busy)}
           />
         </label>

@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorDisplay } from "@/components/ui/ErrorDisplay";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { SymbolPicker } from "@/components/ui/SymbolPicker";
 import { api } from "@/lib/api/client";
 import type {
   CongressFiling,
@@ -326,11 +327,12 @@ export function CongressWorkbench({
           </label>
           <label className="flex flex-col gap-1 text-xs text-terminal-muted">
             Ticker filter (parsed rows)
-            <input
-              className="field w-28 font-mono uppercase"
+            <SymbolPicker
+              className="w-40"
               value={symbolInput}
-              onChange={(e) => setSymbolInput(e.target.value)}
-              placeholder="optional"
+              onChange={setSymbolInput}
+              allowEmpty
+              emptyLabel="All tickers"
               disabled={Boolean(busy)}
             />
           </label>

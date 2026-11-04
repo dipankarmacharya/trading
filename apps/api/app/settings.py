@@ -42,6 +42,27 @@ class Settings(BaseSettings):
     # Public exposure warning (surfaced in /api/health)
     public_ready: bool = Field(default=False)
 
+    # Phase 6.2/7.1 agent LLM — defaults are free/local-safe; hosted stays opt-in.
+    # Secrets: OPENAI_API_KEY or TRADEROS_AGENT_LLM_API_KEY in process env only (never web).
+    agent_llm_provider: str = Field(default="deterministic")
+    agent_llm_model: str = Field(default="gpt-6-luna")
+    agent_llm_base_url: str = Field(default="")
+    agent_llm_api_key: str = Field(default="")
+    agent_llm_enable_live: bool = Field(default=False)
+    agent_llm_enable_hosted: bool = Field(default=False)
+    agent_llm_max_tool_calls: int = Field(default=5, ge=1, le=20)
+    agent_llm_max_model_calls: int = Field(default=2, ge=1, le=8)
+    agent_llm_max_tokens: int = Field(default=2048, ge=256, le=32000)
+    agent_llm_max_input_tokens: int = Field(default=8000, ge=512, le=128000)
+    agent_llm_max_output_tokens: int = Field(default=2048, ge=256, le=32000)
+    agent_llm_timeout_sec: float = Field(default=60.0, ge=1.0, le=600.0)
+    agent_llm_rate_limit_retries: int = Field(default=2, ge=0, le=5)
+    agent_llm_rate_limit_backoff_sec: float = Field(default=2.0, ge=0.1, le=60.0)
+    agent_llm_session_budget_usd: float = Field(default=0.50, ge=0.0, le=100.0)
+    agent_llm_price_input_per_m: float = Field(default=0.10, ge=0.0)
+    agent_llm_price_cached_input_per_m: float = Field(default=0.01, ge=0.0)
+    agent_llm_price_output_per_m: float = Field(default=0.50, ge=0.0)
+
     @property
     def security_notes(self) -> list[str]:
         notes = [

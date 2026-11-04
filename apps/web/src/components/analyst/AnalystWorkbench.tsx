@@ -6,6 +6,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorDisplay } from "@/components/ui/ErrorDisplay";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { SymbolPicker } from "@/components/ui/SymbolPicker";
 import { api } from "@/lib/api/client";
 import type {
   AnalystCompany,
@@ -558,14 +559,10 @@ export function AnalystWorkbench({
         <div className="flex flex-wrap items-end gap-2">
           <label className="flex flex-col gap-1 text-xs text-terminal-muted">
             Symbol
-            <input
-              className="field w-28 font-mono uppercase"
+            <SymbolPicker
+              className="w-40"
               value={symbolInput}
-              onChange={(e) => setSymbolInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") void runResearch();
-              }}
-              placeholder="AAPL"
+              onChange={setSymbolInput}
               disabled={busy}
             />
           </label>

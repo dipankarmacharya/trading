@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { SymbolMultiPicker } from "@/components/ui/SymbolPicker";
 import { DAILY_SETUP_KEYS, setupLabel } from "@/lib/scanner/setupRules";
 
 export type ScannerTab = "daily" | "orb";
@@ -56,12 +57,10 @@ export function ScannerControls({
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Field label="Tickers (optional)">
-          <input
+          <SymbolMultiPicker
             value={values.symbols}
-            onChange={(e) => onChange({ symbols: e.target.value })}
+            onChange={(symbols) => onChange({ symbols })}
             disabled={busy}
-            placeholder="e.g. TSLA,NVDA or leave blank for universe"
-            className="field"
           />
         </Field>
         <Field label="Scan limit">

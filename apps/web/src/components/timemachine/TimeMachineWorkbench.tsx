@@ -9,6 +9,7 @@ import { BeginnerGuide } from "@/components/ui/BeginnerGuide";
 import { ErrorDisplay } from "@/components/ui/ErrorDisplay";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { SymbolPicker } from "@/components/ui/SymbolPicker";
 import { useJobPoller, isTerminalStatus } from "@/hooks/useJobPoller";
 import { api } from "@/lib/api/client";
 import type {
@@ -247,12 +248,12 @@ export function TimeMachineWorkbench({ initialSymbol }: { initialSymbol?: string
             <span className="font-mono text-[10px] uppercase tracking-wider text-terminal-muted">
               Symbol
             </span>
-            <input
-              className="field"
+            <SymbolPicker
               value={symbolInput}
-              onChange={(e) => setSymbolInput(e.target.value.toUpperCase())}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") bind();
+              onChange={(s) => {
+                setSymbolInput(s);
+                const next = normalizeSymbol(s);
+                if (next) setSymbol(next);
               }}
             />
           </label>

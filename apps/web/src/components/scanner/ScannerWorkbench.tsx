@@ -28,6 +28,7 @@ import type {
 } from "@/lib/api/types";
 import { parseSymbolsInput } from "@/lib/scanner/derive";
 import { useMarketSession } from "@/hooks/useHydratedMarketTime";
+import { invalidateUniverseCache } from "@/lib/hooks/useUniverseSymbols";
 import { MARKET_TIME_PLACEHOLDERS } from "@/lib/marketTime";
 import { formatTimestamp } from "@/lib/format";
 
@@ -133,6 +134,9 @@ export function ScannerWorkbench() {
       setSelected(null);
       void refreshWatchlist();
       void refreshHistoryStamp();
+      if (job.kind === "universe" || String(job.kind || "").includes("universe")) {
+        invalidateUniverseCache();
+      }
       if (result.zero_matches) {
         setNotice(
           "Scan completed with zero matches. Showing the empty current result — not older watchlist hits.",

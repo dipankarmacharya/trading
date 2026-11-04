@@ -6,6 +6,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorDisplay } from "@/components/ui/ErrorDisplay";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { SymbolPicker } from "@/components/ui/SymbolPicker";
 import { api } from "@/lib/api/client";
 import type { NewsCheckResponse, NewsItem, NewsMove, NewsPayload } from "@/lib/api/types";
 import {
@@ -457,17 +458,10 @@ export function NewsWorkbench({
           <span className="font-mono text-[10px] uppercase tracking-wider text-terminal-muted">
             Symbol
           </span>
-          <input
-            className="field"
+          <SymbolPicker
             value={symbolInput}
-            onChange={(e) => setSymbolInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") void runResearch();
-            }}
-            placeholder="TSLA"
+            onChange={setSymbolInput}
             disabled={busy || embedded}
-            readOnly={embedded}
-            title={embedded ? "Bound to Stock Analysis symbol" : undefined}
           />
         </label>
         <label className="flex w-20 flex-col gap-1">

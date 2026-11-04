@@ -251,6 +251,29 @@ export interface WatchlistResponse {
   watchlist: ScanDocument;
 }
 
+export interface UniverseSymbolRow {
+  symbol: string;
+  name: string;
+}
+
+export interface UniverseDocument {
+  path: string;
+  favorites_path?: string;
+  exists: boolean;
+  count: number;
+  symbols: UniverseSymbolRow[];
+  favorites?: UniverseSymbolRow[];
+  recent: UniverseSymbolRow[];
+}
+
+export interface UniverseResponse {
+  what: string;
+  why: string;
+  data_used: Record<string, unknown>;
+  unconfirmed: string[];
+  universe: UniverseDocument;
+}
+
 export interface DailyScanRequestBody {
   symbols?: string | string[];
   watchlist?: string;
@@ -1318,4 +1341,151 @@ export interface AlertsQuoteResponse extends TradeEnvelopeBase {
   quotes: Record<string, { price?: number; prev_close?: number; time?: string; source?: string }>;
   errors: string[];
   status?: string;
+}
+
+/** Phase 6.2/6.3 agent conversational API — fields mirror backend AgentTurnResponse. */
+export type AgentDataMode = "offline_fixture" | "live_research";
+
+export interface AgentProviderHealth {
+  provider?: string;
+  model?: string;
+  available?: boolean;
+  enable_live?: boolean;
+  enable_hosted?: boolean;
+  has_api_key?: boolean;
+  reachable?: boolean;
+  research_only?: boolean;
+  api?: string;
+  note?: string;
+  error?: string | null;
+  models_seen?: string[];
+}
+
+export interface AgentTurnUsage {
+  input_tokens?: number;
+  output_tokens?: number;
+  cached_input_tokens?: number;
+  tool_plans?: number;
+  model_calls?: number;
+  estimated_cost_usd?: number;
+}
+
+export interface AgentProviderResponse {
+  what?: string;
+  why?: string;
+  phase?: string;
+  health: AgentProviderHealth;
+  default_note?: string;
+}
+
+export interface AgentSessionInfo {
+  session_id: string;
+  mode: AgentDataMode | string;
+  clock_now?: string | null;
+  bound_symbol?: string | null;
+  created_at?: string;
+  updated_at?: string;
+  message_count?: number;
+  evidence_ids?: string[];
+  last_status?: string | null;
+  last_playbook?: string | null;
+  last_calculated_values?: Record<string, unknown>;
+}
+
+export interface AgentSessionCreateResponse {
+  what?: string;
+  why?: string;
+  phase?: string;
+  session: AgentSessionInfo;
+}
+
+export interface AgentSessionGetResponse {
+  what?: string;
+  session: AgentSessionInfo;
+}
+
+export interface AgentToolExecutionRecord {
+  kind: string;
+  name: string;
+  params?: Record<string, unknown>;
+  ok: boolean;
+  error_code?: string | null;
+  error_message?: string | null;
+  evidence_ids?: string[];
+}
+
+export interface AgentEvidenceRecord {
+  evidence_id?: string;
+  captured_at?: string;
+  tool_registry_id?: string;
+  engine_skill?: string | null;
+  engine_sha?: string | null;
+  api_route?: string | null;
+  symbol?: string | null;
+  timeframe?: string | null;
+  market_session_date?: string | null;
+  source_type?: string;
+  data_as_of?: string | null;
+  requested_data_mode?: string | null;
+  actual_data_mode?: string | null;
+  freshness_class?: string;
+  calculated_values?: Record<string, unknown>;
+  warnings?: string[];
+  errors?: string[];
+  result_status?: string;
+  artifact_fingerprint?: string | null;
+}
+
+export interface AgentVerificationInfo {
+  ok?: boolean;
+  verified?: boolean;
+  status?: string | null;
+  bound_symbol?: string | null;
+  warnings?: string[];
+  rejected_claims?: Array<Record<string, unknown>>;
+  accepted_claims?: Array<Record<string, unknown>>;
+  safe_answer_markdown?: string;
+  used_structured_fallback?: boolean;
+}
+
+export interface AgentTurn {
+  session_id: string;
+  correlation_id: string;
+  provider: string;
+  model: string;
+  answer_markdown: string;
+  verified: boolean;
+  status?: string | null;
+  bound_symbol?: string | null;
+  mode: string;
+  requested_symbol?: string | null;
+  requested_data_mode?: string | null;
+  actual_data_mode?: string | null;
+  request_kind?: string | null;
+  tools_executed: AgentToolExecutionRecord[];
+  evidence: AgentEvidenceRecord[];
+  calculated_values: Record<string, unknown>;
+  warnings: string[];
+  errors: string[];
+  verification?: AgentVerificationInfo | null;
+  playbook_result?: Record<string, unknown> | null;
+  cancelled?: boolean;
+  usage?: AgentTurnUsage | null;
+  research_only?: boolean;
+  fallback_deterministic?: boolean;
+}
+
+export interface AgentMessageResponse {
+  what?: string;
+  why?: string;
+  phase?: string;
+  turn: AgentTurn;
+}
+
+export interface AgentResetResponse {
+  what?: string;
+  why?: string;
+  session_id: string;
+  bound_symbol?: string | null;
+  message_count?: number;
 }

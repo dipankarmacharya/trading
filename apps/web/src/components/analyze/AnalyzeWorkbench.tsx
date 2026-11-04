@@ -6,6 +6,7 @@ import { BeginnerGuide } from "@/components/ui/BeginnerGuide";
 import { ErrorDisplay } from "@/components/ui/ErrorDisplay";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { SymbolPicker } from "@/components/ui/SymbolPicker";
 import {
   EnvelopeMeta,
   KvGrid,
@@ -1021,11 +1022,12 @@ export function AnalyzeWorkbench({
             <span className="font-mono text-[10px] uppercase tracking-wider text-terminal-muted">
               Symbol
             </span>
-            <input
-              className="field"
+            <SymbolPicker
               value={symbolInput}
-              onChange={(e) => setSymbolInput(e.target.value.toUpperCase())}
-              placeholder="e.g. TSLA"
+              onChange={(s) => {
+                setSymbolInput(s);
+                if (s) bindSymbol(s);
+              }}
             />
           </label>
           <button
