@@ -17,10 +17,17 @@ import {
 } from "@/lib/agent/prompts";
 import { modeLabel } from "@/lib/agent/format";
 import type {
+  AgentConversationListItem,
   AgentDataMode,
+  AgentHistoryMessage,
   AgentProviderHealth,
+  AgentResumeResponse,
   AgentTurn,
 } from "@/lib/api/types";
+
+const MODE_KEY = "traderos.agent.mode";
+const sessionKey = (mode: AgentDataMode) =>
+  `traderos.agent.activeSession.${mode}`;
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -34,6 +41,50 @@ function clockForMode(mode: AgentDataMode): string | null {
   return mode === "offline_fixture" ? OFFLINE_CLASSROOM_CLOCK : null;
 }
 
+function readStoredMode(): AgentDataMode {
+  if (typeof window === "undefined") return "offline_fixture";
+  const raw = window.localStorage.getItem(MODE_KEY);
+  return raw === "live_research" ? "live_research" : "offline_fixture";
+}
+
+function readStoredSession(mode: AgentDataMode): string | null {
+  if (typeof window === "undefined") return null;
+  return window.localStorage.getItem(sessionKey(mode));
+}
+
+function writeStoredSession(mode: AgentDataMode, sessionId: string | null) {
+  if (typeof window === "undefined") return;
+  if (sessionId) window.localStorage.setItem(sessionKey(mode), sessionId);
+  else window.localStorage.removeItem(sessionKey(mode));
+}
+
+function historyToChatMessages(
+  rows: AgentHistoryMessage[],
+): ChatMessage[] {
+  const out: ChatMessage[] = [];
+  for (const row of rows) {
+    const at = nowIso();
+    if (row.role === "user") {
+      out.push({
+        id: uid("usr"),
+        role: "user",
+        text: row.content || "",
+        at,
+      });
+    } else if (row.role === "assistant") {
+      const turn = (row.turn as AgentTurn | null | undefined) || null;
+      out.push({
+        id: uid("asst"),
+        role: "assistant",
+        text: row.content || turn?.answer_markdown || "",
+        at,
+        turn,
+      });
+    }
+  }
+  return out;
+}
+
 export function AgentWorkbench() {
   const [mode, setMode] = useState<AgentDataMode>("offline_fixture");
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -44,6 +95,12 @@ export function AgentWorkbench() {
   const [busy, setBusy] = useState(false);
   const [bootError, setBootError] = useState<string | null>(null);
   const [booting, setBooting] = useState(true);
+  const [restored, setRestored] = useState(false);
+  const [researchSaved, setResearchSaved] = useState(false);
+  const [connectionLabel, setConnectionLabel] = useState<string | null>(null);
+  const [conversations, setConversations] = useState<
+    AgentConversationListItem[]
+  >([]);
 
   const abortRef = useRef<AbortController | null>(null);
   const requestGen = useRef(0);
@@ -63,6 +120,52 @@ export function AgentWorkbench() {
     [],
   );
 
+  const refreshProvider = useCallback(async () => {
+    const res = await api.agentProvider();
+    if (res.ok) {
+      setProvider(res.data.health || null);
+    }
+  }, []);
+
+  const refreshConversations = useCallback(async (forMode: AgentDataMode) => {
+    const res = await api.agentListConversations({ mode: forMode, limit: 30 });
+    if (res.ok) {
+      setConversations(res.data.conversations || []);
+    }
+  }, []);
+
+  const applyResumePayload = useCallback(
+    (payload: AgentResumeResponse, opts?: { announce?: boolean }) => {
+      const sid = payload.session.session_id;
+      const nextMode = (payload.session.mode as AgentDataMode) || mode;
+      setSessionId(sid);
+      setBoundSymbol(payload.session.bound_symbol || null);
+      setMode(nextMode);
+      writeStoredSession(nextMode, sid);
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(MODE_KEY, nextMode);
+      }
+      const chat = historyToChatMessages(payload.messages || []);
+      setMessages(chat);
+      const epCount = payload.research_memory?.episode_count || 0;
+      setResearchSaved(epCount > 0);
+      setRestored(Boolean(payload.recovery?.restored || payload.session.restored_from_disk));
+      setConnectionLabel(
+        payload.recovery?.restored
+          ? "Restored from saved chat"
+          : "Connected",
+      );
+      if (opts?.announce && payload.recovery?.warnings?.length) {
+        pushSystem(
+          `Restored research is not live market eligibility. ${payload.recovery.warnings[0]}`,
+          "warn",
+        );
+      }
+      return sid;
+    },
+    [mode, pushSystem],
+  );
+
   const createSession = useCallback(
     async (nextMode: AgentDataMode, opts?: { announce?: boolean }) => {
       setBooting(true);
@@ -76,6 +179,7 @@ export function AgentWorkbench() {
         setBootError(result.error.message);
         setSessionId(null);
         setBooting(false);
+        setConnectionLabel("Disconnected");
         return null;
       }
       const sid = result.data.session.session_id;
@@ -84,33 +188,63 @@ export function AgentWorkbench() {
       setMode(
         (result.data.session.mode as AgentDataMode) || nextMode,
       );
+      writeStoredSession(nextMode, sid);
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(MODE_KEY, nextMode);
+      }
+      setMessages([]);
+      setResearchSaved(false);
+      setRestored(false);
+      setConnectionLabel("New chat");
       setBooting(false);
       if (opts?.announce) {
         pushSystem(
-          `New session · ${modeLabel(nextMode)}${
+          `New chat · ${modeLabel(nextMode)}${
             clock ? ` · clock ${clock}` : ""
-          }. Previous messages cleared.`,
+          }.`,
           nextMode === "live_research" ? "warn" : "info",
         );
       }
+      await refreshConversations(nextMode);
       return sid;
     },
-    [pushSystem],
+    [pushSystem, refreshConversations],
   );
 
-  const refreshProvider = useCallback(async () => {
-    const res = await api.agentProvider();
-    if (res.ok) {
-      setProvider(res.data.health || null);
-    }
-  }, []);
+  const resumeSession = useCallback(
+    async (sid: string, opts?: { announce?: boolean }) => {
+      setBooting(true);
+      setBootError(null);
+      const result = await api.agentResumeSession(sid);
+      if (!result.ok) {
+        setBooting(false);
+        return null;
+      }
+      applyResumePayload(result.data, opts);
+      setBooting(false);
+      await refreshConversations(
+        (result.data.session.mode as AgentDataMode) || mode,
+      );
+      return sid;
+    },
+    [applyResumePayload, mode, refreshConversations],
+  );
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       await refreshProvider();
       if (cancelled) return;
-      await createSession("offline_fixture");
+      const initialMode = readStoredMode();
+      setMode(initialMode);
+      const stored = readStoredSession(initialMode);
+      if (stored) {
+        const resumed = await resumeSession(stored, { announce: true });
+        if (cancelled) return;
+        if (resumed) return;
+        writeStoredSession(initialMode, null);
+      }
+      await createSession(initialMode);
     })();
     return () => {
       cancelled = true;
@@ -163,14 +297,11 @@ export function AgentWorkbench() {
       setDraft("");
       setBusy(true);
 
-      // Offline scan uses morning classroom clock when still in fixture mode
       if (
         mode === "offline_fixture" &&
         /scan|breakout/i.test(text) &&
         !/analy/i.test(text)
       ) {
-        // Rebind session clock for scan if needed — message body is enough for intent;
-        // clock_now already set on session. No frontend fabrication.
         void OFFLINE_SCAN_CLOCK;
       }
 
@@ -181,7 +312,7 @@ export function AgentWorkbench() {
       );
 
       if (gen !== requestGen.current) {
-        return; // stale
+        return;
       }
 
       setBusy(false);
@@ -205,7 +336,18 @@ export function AgentWorkbench() {
           ),
         );
         if (result.error.code === "unknown_session" || result.error.status === 404) {
-          pushSystem("Session expired. Creating a new one…", "warn");
+          pushSystem(
+            "Saved chat not found on the server. Trying to restore or start a new chat…",
+            "warn",
+          );
+          const stored = readStoredSession(mode);
+          if (stored) {
+            const ok = await resumeSession(stored);
+            if (ok) {
+              setConnectionLabel("Restored after disconnect");
+              return;
+            }
+          }
           await createSession(mode, { announce: true });
         }
         return;
@@ -213,6 +355,14 @@ export function AgentWorkbench() {
 
       const turn: AgentTurn = result.data.turn;
       setBoundSymbol(turn.bound_symbol || null);
+      setConnectionLabel("Connected");
+      if (
+        turn.playbook_result ||
+        turn.reused_research ||
+        turn.research_episode_id
+      ) {
+        setResearchSaved(true);
+      }
       setMessages((prev) =>
         prev.map((m) =>
           m.id === pendingId && m.role === "assistant"
@@ -229,11 +379,27 @@ export function AgentWorkbench() {
             : m,
         ),
       );
+      void refreshConversations(mode);
     },
-    [busy, createSession, mode, pushSystem],
+    [
+      busy,
+      createSession,
+      mode,
+      pushSystem,
+      refreshConversations,
+      resumeSession,
+    ],
   );
 
   const handleReset = useCallback(async () => {
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm(
+        "Clear this chat’s messages and saved research evidence? This cannot be undone.",
+      )
+    ) {
+      return;
+    }
     abortRef.current?.abort();
     requestGen.current += 1;
     setBusy(false);
@@ -244,9 +410,35 @@ export function AgentWorkbench() {
     setMessages([]);
     setBoundSymbol(null);
     setDraft("");
-    await createSession(mode, { announce: true });
+    setResearchSaved(false);
+    setRestored(false);
+    setConnectionLabel("Chat reset");
+    pushSystem("Chat cleared. Same chat id — prior research evidence removed.", "warn");
     await refreshProvider();
-  }, [createSession, mode, refreshProvider]);
+    await refreshConversations(mode);
+  }, [mode, pushSystem, refreshConversations, refreshProvider]);
+
+  const handleNewChat = useCallback(async () => {
+    abortRef.current?.abort();
+    requestGen.current += 1;
+    setBusy(false);
+    setDraft("");
+    await createSession(mode, { announce: true });
+  }, [createSession, mode]);
+
+  const handleOpenConversation = useCallback(
+    async (nextId: string) => {
+      if (!nextId || nextId === sessionIdRef.current) return;
+      abortRef.current?.abort();
+      requestGen.current += 1;
+      setBusy(false);
+      const ok = await resumeSession(nextId, { announce: true });
+      if (!ok) {
+        pushSystem("Could not open that chat.", "error");
+      }
+    },
+    [pushSystem, resumeSession],
+  );
 
   const handleModeChange = useCallback(
     async (next: AgentDataMode) => {
@@ -254,30 +446,49 @@ export function AgentWorkbench() {
       abortRef.current?.abort();
       requestGen.current += 1;
       setBusy(false);
-      setMessages([]);
       setDraft("");
-      setBoundSymbol(null);
+      // Keep prior mode’s active session id; do not merge evidence across modes.
+      writeStoredSession(mode, sessionIdRef.current);
       setMode(next);
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(MODE_KEY, next);
+      }
       pushSystem(
         next === "live_research"
-          ? "Switched to LIVE research mode. Fresh session — prior classroom numbers do not carry over."
-          : "Switched to OFFLINE classroom mode. Fresh session with historical fixture clock.",
+          ? "Switched to LIVE research mode. Classroom research stays in its own chats."
+          : "Switched to OFFLINE classroom mode. Live research chats stay separate.",
         "warn",
       );
+      const stored = readStoredSession(next);
+      if (stored) {
+        const ok = await resumeSession(stored);
+        if (ok) {
+          await refreshProvider();
+          return;
+        }
+        writeStoredSession(next, null);
+      }
       await createSession(next);
       await refreshProvider();
     },
-    [createSession, mode, pushSystem, refreshProvider],
+    [createSession, mode, pushSystem, refreshProvider, resumeSession],
   );
 
   const handleReconnect = useCallback(async () => {
     abortRef.current?.abort();
     requestGen.current += 1;
     setBusy(false);
-    setMessages([]);
     await refreshProvider();
+    const sid = sessionIdRef.current || readStoredSession(mode);
+    if (sid) {
+      const ok = await resumeSession(sid, { announce: true });
+      if (ok) {
+        setConnectionLabel("Reconnected");
+        return;
+      }
+    }
     await createSession(mode, { announce: true });
-  }, [createSession, mode, refreshProvider]);
+  }, [createSession, mode, refreshProvider, resumeSession]);
 
   return (
     <div className="flex min-h-[calc(100vh-5.5rem)] flex-col gap-4">
@@ -288,6 +499,7 @@ export function AgentWorkbench() {
           <>
             <StatusBadge tone="pass">Phase 6.5</StatusBadge>
             <StatusBadge tone="wait">Deterministic router</StatusBadge>
+            <StatusBadge tone="pass">Persistent chats</StatusBadge>
           </>
         }
       />
@@ -298,9 +510,15 @@ export function AgentWorkbench() {
         boundSymbol={boundSymbol}
         provider={provider}
         busy={busy || booting}
+        connectionLabel={connectionLabel}
+        restored={restored}
+        researchSaved={researchSaved}
+        conversations={conversations}
         onModeChange={handleModeChange}
         onReset={() => void handleReset()}
         onRetrySession={() => void handleReconnect()}
+        onNewChat={() => void handleNewChat()}
+        onOpenConversation={(id) => void handleOpenConversation(id)}
       />
 
       {bootError ? (

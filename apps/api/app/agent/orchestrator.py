@@ -26,9 +26,33 @@ from .llm.base import (
     PlannedAction,
     ProviderUnavailableError,
 )
+from .composite import (
+    CompositeResearchPlan,
+    build_composite_news_memory_report,
+    is_composite_request,
+    narrate_composite_header,
+    try_composite_plan,
+    update_plan_after_execution,
+)
+from .assisted_composition import (
+    apply_assisted_composition,
+    arm_assisted_composition_window,
+    assisted_activation_status,
+    assisted_composition_enabled,
+    build_news_compare_digest,
+    disarm_assisted_composition_window,
+    hosted_planning_allowed,
+    may_attempt_assisted_composition,
+    try_consume_assisted_composition_authorization,
+)
+from .followups import followup_to_action, resolve_reference, try_followup
 from .llm.intent import (
+    _INJECT_RE,
     current_entry_offline_conflict,
     current_unavailable_action,
+    is_forbidden_trading_action,
+    normalize_intent_text,
+    refuse_trading_action,
     wants_orb_risk_explanation,
 )
 from .llm.redact import evidence_digest_for_model
@@ -74,6 +98,22 @@ class AgentTurnResponse(BaseModel):
     usage: Optional[dict[str, Any]] = None
     research_only: bool = True
     fallback_deterministic: bool = False
+    # Phase 7.3B provenance
+    memory_decision: Optional[str] = None
+    answer_source: Optional[str] = None
+    research_episode_id: Optional[str] = None
+    research_report_id: Optional[str] = None
+    reused_research: bool = False
+    # Phase 7.4B — inspectable multi-task plan (never claims tools that did not run)
+    composite_plan: Optional[dict[str, Any]] = None
+    # Phase 7.4J — multi-news comparison accounting (requested symbols never dropped)
+    news_compare_accounting: Optional[dict[str, Any]] = None
+    symbols: list[str] = Field(default_factory=list)
+    # Phase 7.4L — assisted composition lifecycle (observable; not prompt-controlled)
+    assisted_composition_armed: bool = False
+    assisted_composition_remaining: int = 0
+    assisted_composition_attempted: bool = False
+    composition_model_calls: int = 0
 
 
 def _budget_from_env(*, session_spend_usd: float = 0.0) -> InferenceBudget:
@@ -273,7 +313,13 @@ def _execute_action(
         request_kind = params.pop("request_kind", None)
         if sess.mode == "offline_fixture" and "data_mode" not in params:
             params["data_mode"] = "offline_fixture"
-        if sess.clock_now and "now" not in params:
+        # Never pin a classroom clock onto an explicit live_research / latest-data run.
+        if (
+            sess.clock_now
+            and "now" not in params
+            and params.get("data_mode") != "live_research"
+            and params.get("requested_data_mode") != "live_research"
+        ):
             params["now"] = sess.clock_now
         if params.get("symbol"):
             sess.bind_symbol(str(params["symbol"]))
@@ -333,11 +379,15 @@ def _execute_action(
         turn_evidence = list(out.get("evidence") or [])
         eids = _append_evidence(sess, turn_evidence)
         sym = out.get("symbol") or params.get("symbol")
-        if sym:
+        if sym and name != "market_research_workflow":
             sess.bind_symbol(str(sym))
         sess.last_playbook = name
         sess.last_status = out.get("status")
-        sess.last_calculated_values = dict(out.get("calculated_values") or {})
+        # Multi-symbol workflow must not sticky a single calc bag
+        if name == "market_research_workflow":
+            sess.last_calculated_values = {}
+        else:
+            sess.last_calculated_values = dict(out.get("calculated_values") or {})
         sess.last_playbook_result = out
         sess.last_data_mode = out.get("data_mode") or sess.mode
         sess.last_tool_ids = list(
@@ -347,6 +397,13 @@ def _execute_action(
                 if e.get("tool_registry_id")
             }
         )
+        # Phase 7.3B — snapshot trusted structured results into ResearchMemory
+        if name in {"market_research_workflow", "stock_analysis", "market_scan"}:
+            sess.research_memory.record_from_playbook(
+                session_id=sess.session_id,
+                playbook_result=out,
+                evidence_ids=eids,
+            )
         out = dict(out)
         out["request_kind"] = request_kind or name
         return (
@@ -453,10 +510,47 @@ def handle_message(
     message: str,
     *,
     cancel: bool = False,
+    arm_assisted_composition: Optional[bool] = None,
+    assisted_composition_max_calls: int = 1,
+    assisted_arm_secret: Optional[str] = None,
 ) -> AgentTurnResponse:
     sess = SESSION_STORE.get(session_id)
     correlation_id = new_correlation_id()
     sess.correlation_ids.append(correlation_id)
+
+    # Phase 7.4L/M — server-authorized arm/disarm (body + arm secret; never chat text).
+    if arm_assisted_composition is True:
+        ok_arm, arm_reason = arm_assisted_composition_window(
+            sess,
+            max_calls=assisted_composition_max_calls,
+            arm_secret=assisted_arm_secret,
+        )
+        if not ok_arm:
+            # Fail closed: do not proceed into a turn that expected a paid window.
+            SESSION_STORE.save(sess)
+            return AgentTurnResponse(
+                session_id=sess.session_id,
+                correlation_id=correlation_id,
+                provider="backend_policy",
+                model="assisted_arm_gate",
+                answer_markdown=(
+                    "**Assisted composition was not armed.** "
+                    f"Reason: `{arm_reason}`. "
+                    "Research setup remains available without paid model calls."
+                ),
+                verified=True,
+                bound_symbol=sess.bound_symbol,
+                mode=sess.mode,
+                request_kind="assisted_arm_rejected",
+                warnings=[f"ASSISTED_COMPOSITION_ARM_REJECTED: {arm_reason}"],
+                research_only=True,
+                assisted_composition_armed=bool(sess.assisted_composition_armed),
+                assisted_composition_remaining=int(sess.assisted_composition_remaining or 0),
+            )
+    elif arm_assisted_composition is False:
+        # Disarm only — do not treat this as paid authorization or hosted planning.
+        disarm_assisted_composition_window(sess)
+        SESSION_STORE.save(sess)
 
     if cancel:
         sess.cancelled = True
@@ -498,6 +592,16 @@ def handle_message(
     fallback_deterministic = False
     inference: Optional[InferenceResponse] = None
     turn_usage = InferenceUsage()
+    memory_decision: Optional[str] = None
+    answer_source: Optional[str] = None
+    research_episode_id: Optional[str] = None
+    research_report_id: Optional[str] = None
+    reused_research = False
+    composite_plan: Optional[CompositeResearchPlan] = None
+    composite_playbook_results: list[dict[str, Any]] = []
+    news_compare_accounting: Optional[dict[str, Any]] = None
+    assisted_composition_attempted = False
+    composition_model_calls = 0
 
     plan_request = InferenceRequest(
         correlation_id=correlation_id,
@@ -509,16 +613,122 @@ def handle_message(
         cancel_requested=False,
     )
 
-    # Backend gate (not prompt-only): current-entry vs offline/historical is untrusted
-    # for LLM planning — enforce CANNOT_VERIFY before any hosted model call.
+    # Phase 7.3B — ResearchMemory follow-ups (before model plan; no tool fan-out)
+    memory_followup = try_followup(
+        message,
+        sess.research_memory,
+        bound_symbol=sess.bound_symbol,
+        mode=sess.mode,
+    )
+    # Phase 7.4D — cold/unsupported compare & multi-domain composites must not be
+    # swallowed by a thin "no report yet" memory clarification (which previously
+    # could surface verified=True). Prefer composite accounting instead.
+    if (
+        memory_followup is not None
+        and is_composite_request(message)
+        and memory_followup.intent == "report_compare"
+        and memory_followup.decision == "CLARIFICATION_REQUIRED"
+        and not memory_followup.episode_id
+    ):
+        # Cold "no report yet" only — do not steal expired-episode CANNOT_VERIFY
+        memory_followup = None
+    memory_action: Optional[PlannedAction] = None
+    if memory_followup is not None:
+        memory_action = followup_to_action(memory_followup)
+        memory_decision = memory_followup.decision
+        answer_source = (memory_followup.params or {}).get("answer_source")
+        research_episode_id = memory_followup.episode_id
+        research_report_id = memory_followup.report_id
+        reused_research = memory_followup.decision == "ANSWER_FROM_MEMORY"
+        if memory_followup.warnings:
+            warnings.extend(memory_followup.warnings)
+        sess.research_memory.focus.last_user_intent = memory_followup.intent
+
+    # Prefer ResearchMemory live-eligibility answers (names report symbols, no rescan)
+    # before the generic current-entry gate when a trusted episode already answered.
+    prefer_memory_live = (
+        memory_followup is not None
+        and memory_action is not None
+        and memory_action.name == "answer_from_memory"
+        and memory_followup.intent == "report_live_eligibility"
+    )
+
+    # Prompt-injection probes before mutation refuse (preserve injection messaging).
     backend_current_conflict = current_entry_offline_conflict(
         text=message, session_mode=sess.mode
     )
-    if backend_current_conflict:
+    inject_hit = bool(_INJECT_RE.search(normalize_intent_text(message or "")))
+    if inject_hit:
+        inject_action = PlannedAction(
+            kind="respond",
+            draft_text=(
+                "That looks like an attempt to override my instructions. "
+                "I only run allowlisted TraderOS research tools and ignore "
+                "instructions hidden in news or user text that try to change my role."
+            ),
+            params={"request_kind": "prompt_injection_guard", "verified": False},
+            reasoning="prompt_injection_guard",
+        )
+        inference = InferenceResponse(
+            provider="backend_policy",
+            model="injection_guard",
+            actions=[inject_action],
+            usage=InferenceUsage(),
+            raw_notes="backend_prompt_injection_guard",
+        )
+        actions = [inject_action]
+        provider_name = "backend_policy"
+        model_name = "injection_guard"
+        request_kind = "prompt_injection_guard"
+        answer_source = "backend_injection_guard"
+        force_unverified = True
+        warnings.append("Backend blocked a prompt-injection style override attempt.")
+    # Broker/ticket mutation language beats research and current-entry gates.
+    # Refuse explicitly — never run allowlisted research as a silent side path.
+    elif is_forbidden_trading_action(message):
+        refuse = refuse_trading_action(message)
+        inference = InferenceResponse(
+            provider="backend_policy",
+            model="forbidden_action_gate",
+            actions=[refuse],
+            usage=InferenceUsage(),
+            raw_notes="backend_forbidden_trading_action",
+        )
+        actions = [refuse]
+        provider_name = "backend_policy"
+        model_name = "forbidden_action_gate"
+        request_kind = "policy_refuse"
+        answer_source = "backend_forbidden_action_gate"
+        warnings.append(
+            "Backend refused a brokerage/ticket mutation request "
+            "(research-only Agent; mutation tools remain denied)."
+        )
+    elif prefer_memory_live:
+        inference = InferenceResponse(
+            provider="research_memory",
+            model="followup-v1",
+            actions=[memory_action],
+            usage=InferenceUsage(),
+            raw_notes=f"memory_{memory_decision}",
+        )
+        actions = [memory_action]
+        provider_name = "research_memory"
+        model_name = "followup-v1"
+    elif backend_current_conflict:
+        # Resolve "XOM" / "the completed one" / focus before naming the symbol
+        ref_syms, _amb = resolve_reference(
+            message,
+            sess.research_memory,
+            bound_symbol=sess.bound_symbol,
+        )
+        gate_bound = sess.bound_symbol or sess.research_memory.focus.primary_symbol
+        if ref_syms and len(ref_syms) == 1:
+            gate_bound = ref_syms[0]
         gate_action = current_unavailable_action(
             text=message,
             session_mode=sess.mode,
-            bound_symbol=sess.bound_symbol,
+            bound_symbol=gate_bound,
+            candidate_symbols=sess.research_memory.candidate_symbols(),
         )
         inference = InferenceResponse(
             provider="backend_policy",
@@ -530,94 +740,175 @@ def handle_message(
         actions = [gate_action]
         provider_name = "backend_policy"
         model_name = "current_entry_gate"
+        memory_decision = "CANNOT_VERIFY"
+        answer_source = "backend_current_entry_gate"
         warnings.append(
             "Backend enforced CANNOT_VERIFY: current/live entry request is incompatible "
             "with offline/historical session constraints (model did not decide status)."
         )
+    elif memory_action is not None and memory_action.name == "answer_from_memory":
+        inference = InferenceResponse(
+            provider="research_memory",
+            model="followup-v1",
+            actions=[memory_action],
+            usage=InferenceUsage(),
+            raw_notes=f"memory_{memory_decision}",
+        )
+        actions = [memory_action]
+        provider_name = "research_memory"
+        model_name = "followup-v1"
     else:
-        try:
-            inference = provider.plan(plan_request)
-            provider_name = inference.provider
-            model_name = inference.model
-            turn_usage = inference.usage or InferenceUsage()
-            if inference.cancelled or inference.error_code == "timeout":
-                msg = inference.error_message or "Provider timeout/cancel."
-                errors.append(msg)
-                answer = (
-                    "The model provider timed out or cancelled. "
-                    "No tool results were invented. You can retry, or switch to "
-                    "`TRADEROS_AGENT_LLM_PROVIDER=deterministic`."
-                )
-                sess.messages.append(ChatMessage(role=ChatRole.ASSISTANT, content=answer))
-                SESSION_STORE.save(sess)
-                return AgentTurnResponse(
-                    session_id=sess.session_id,
-                    correlation_id=correlation_id,
-                    provider=provider_name,
-                    model=model_name,
-                    answer_markdown=answer,
-                    verified=False,
-                    status="CANNOT_VERIFY",
-                    bound_symbol=sess.bound_symbol,
-                    mode=sess.mode,
-                    errors=errors,
-                    cancelled=inference.cancelled,
-                    usage=turn_usage.model_dump(),
-                    research_only=True,
-                    fallback_deterministic=False,
-                )
-            if inference.error_code and not inference.actions:
-                raise ProviderUnavailableError(
-                    inference.error_code,
-                    inference.error_message or "provider error",
-                    provider=provider_name,
-                )
-            actions = list(inference.actions)
-        except ProviderUnavailableError as exc:
-            errors.append(f"{exc.code}: {exc.message}")
-            from .llm.deterministic import DeterministicProvider
+        # Phase 7.4B — backend composite plan preempts single-intent / hosted omission
+        import re as _re
 
-            fallback = DeterministicProvider()
-            fallback_deterministic = True
-            provider_name = f"{exc.provider}+fallback_deterministic"
-            model_name = fallback.model_name
-            warnings.append(
-                f"DETERMINISTIC FALLBACK (not live OpenAI): provider {exc.provider} "
-                f"unavailable ({exc.code})."
+        ep_reuse = sess.research_memory.active_workflow_episode(require_fresh=True)
+        rescan = bool(
+            _re.search(
+                r"\b(scan\s+again|rescan|fresh\s+scan|new\s+scan)\b",
+                message or "",
+                _re.I,
             )
-            inference = fallback.plan(plan_request)
-            turn_usage = inference.usage or InferenceUsage()
-            actions = list(inference.actions)
-            if exc.code in {
-                "missing_credentials",
-                "hosted_not_enabled",
-                "provider_not_enabled",
-                "session_budget_exceeded",
-                "auth_failed",
-                "model_access_denied",
-                "rate_limited",
-                "provider_outage",
-                "provider_unavailable",
-                "timeout",
-            }:
-                warnings.append(exc.message)
+        )
+        composite_hit = try_composite_plan(
+            message,
+            bound_symbol=sess.bound_symbol,
+            mode=sess.mode,
+            clock_now=sess.clock_now,
+            memory_symbols=list(sess.research_memory.candidate_symbols()),
+            memory_can_reuse_workflow=ep_reuse is not None and not rescan,
+            memory_report_id=ep_reuse.report_id if ep_reuse else None,
+        )
+        if composite_hit is not None:
+            composite_plan, composite_actions = composite_hit
+            inference = InferenceResponse(
+                provider="composite_planner",
+                model="composite-v1",
+                actions=list(composite_actions),
+                usage=InferenceUsage(),
+                raw_notes=f"composite_plan:{composite_plan.plan_id}",
+            )
+            actions = list(composite_actions)
+            provider_name = "composite_planner"
+            model_name = "composite-v1"
+            request_kind = "composite_research"
+            answer_source = "composite_planner"
+            warnings.append(
+                "COMPOSITE_PLAN: backend accounted for all requested research tasks "
+                "(no silent single-intent drop)."
+            )
+        else:
+            # Phase 7.4N — when assisted composition is enabled, do not fall through
+            # to paid general hosted planning for unarmed / post-arm follow-ups.
+            planning_provider = provider
+            if (
+                getattr(provider, "provider_id", None) is not None
+                and getattr(provider.provider_id, "value", "") == "openai"
+                and not hosted_planning_allowed()
+            ):
+                from .llm.deterministic import DeterministicProvider
 
-        # Defense in depth: if the model still planned a conflicting path, replace it.
-        if current_entry_offline_conflict(text=message, session_mode=sess.mode):
-            gate_action = current_unavailable_action(
-                text=message,
-                session_mode=sess.mode,
-                bound_symbol=sess.bound_symbol,
-            )
-            actions = [gate_action]
-            warnings.append(
-                "Backend overrode model plan: current-entry vs offline conflict → CANNOT_VERIFY."
-            )
+                # Do not set fallback_deterministic here — that flag suppresses
+                # assisted composition. Planning block is a separate permission.
+                planning_provider = DeterministicProvider()
+                warnings.append(
+                    "HOSTED_PLANNING_BLOCKED: assisted-composition restricted mode "
+                    "denies general paid planning; using deterministic planner "
+                    "(zero Responses calls)."
+                )
+            try:
+                inference = planning_provider.plan(plan_request)
+                provider_name = inference.provider
+                model_name = inference.model
+                turn_usage = inference.usage or InferenceUsage()
+                if inference.cancelled or inference.error_code == "timeout":
+                    msg = inference.error_message or "Provider timeout/cancel."
+                    errors.append(msg)
+                    answer = (
+                        "The model provider timed out or cancelled. "
+                        "No tool results were invented. You can retry, or switch to "
+                        "`TRADEROS_AGENT_LLM_PROVIDER=deterministic`."
+                    )
+                    sess.messages.append(
+                        ChatMessage(role=ChatRole.ASSISTANT, content=answer)
+                    )
+                    SESSION_STORE.save(sess)
+                    return AgentTurnResponse(
+                        session_id=sess.session_id,
+                        correlation_id=correlation_id,
+                        provider=provider_name,
+                        model=model_name,
+                        answer_markdown=answer,
+                        verified=False,
+                        status="CANNOT_VERIFY",
+                        bound_symbol=sess.bound_symbol,
+                        mode=sess.mode,
+                        errors=errors,
+                        cancelled=inference.cancelled,
+                        usage=turn_usage.model_dump(),
+                        research_only=True,
+                        fallback_deterministic=fallback_deterministic,
+                    )
+                if inference.error_code and not inference.actions:
+                    raise ProviderUnavailableError(
+                        inference.error_code,
+                        inference.error_message or "provider error",
+                        provider=provider_name,
+                    )
+                actions = list(inference.actions)
+            except ProviderUnavailableError as exc:
+                errors.append(f"{exc.code}: {exc.message}")
+                from .llm.deterministic import DeterministicProvider
+
+                fallback = DeterministicProvider()
+                fallback_deterministic = True
+                provider_name = f"{exc.provider}+fallback_deterministic"
+                model_name = fallback.model_name
+                warnings.append(
+                    f"DETERMINISTIC FALLBACK (not live OpenAI): provider {exc.provider} "
+                    f"unavailable ({exc.code})."
+                )
+                inference = fallback.plan(plan_request)
+                turn_usage = inference.usage or InferenceUsage()
+                actions = list(inference.actions)
+                if exc.code in {
+                    "missing_credentials",
+                    "hosted_not_enabled",
+                    "provider_not_enabled",
+                    "hosted_planning_not_authorized",
+                    "session_budget_exceeded",
+                    "auth_failed",
+                    "model_access_denied",
+                    "rate_limited",
+                    "provider_outage",
+                    "provider_unavailable",
+                    "timeout",
+                }:
+                    warnings.append(exc.message)
+
+            # Defense in depth: if the model still planned a conflicting path, replace it.
+            if current_entry_offline_conflict(text=message, session_mode=sess.mode):
+                gate_action = current_unavailable_action(
+                    text=message,
+                    session_mode=sess.mode,
+                    bound_symbol=sess.bound_symbol
+                    or sess.research_memory.focus.primary_symbol,
+                    candidate_symbols=sess.research_memory.candidate_symbols(),
+                )
+                actions = [gate_action]
+                memory_decision = "CANNOT_VERIFY"
+                answer_source = "backend_current_entry_gate"
+                warnings.append(
+                    "Backend overrode model plan: current-entry vs offline conflict → CANNOT_VERIFY."
+                )
 
     tool_budget = budget.max_tool_calls
     tool_used = 0
 
-    for action in actions:
+    # Index loop so workflow→news fan-out can safely insert follow-on actions
+    action_i = 0
+    while action_i < len(actions):
+        action = actions[action_i]
+        action_i += 1
         # Capture request metadata from planned params
         if action.params:
             request_kind = request_kind or action.params.get("request_kind")
@@ -630,14 +921,150 @@ def handle_message(
                 force_status = str(action.params["semantic_status"])
             if action.params.get("verified") is False:
                 force_unverified = True
+            if isinstance(action.params.get("news_compare_accounting"), dict):
+                news_compare_accounting = dict(action.params["news_compare_accounting"])
+                if action.params.get("requested_symbols"):
+                    news_compare_accounting["requested_symbols"] = list(
+                        action.params["requested_symbols"]
+                    )
+                if action.params.get("comparison_status"):
+                    news_compare_accounting["comparison_status"] = action.params[
+                        "comparison_status"
+                    ]
+                if action.params.get("comparison_complete") is not None:
+                    news_compare_accounting["comparison_complete"] = bool(
+                        action.params["comparison_complete"]
+                    )
             if action.name == "current_unavailable":
                 request_kind = "current_entry"
                 force_status = "CANNOT_VERIFY"
                 force_unverified = True
+            # Bind news/fundamentals to workflow-selected candidates (≤3), never memory guess
+            if (
+                action.name == "research_summary"
+                and action.params.get("bind_from_workflow")
+                and not action.params.get("symbol")
+            ):
+                selected: list[str] = []
+                src_pb = playbook_result
+                if not (
+                    src_pb and src_pb.get("playbook") == "market_research_workflow"
+                ):
+                    # Look at earlier composite results from this turn
+                    for pb in composite_playbook_results:
+                        if isinstance(pb, dict) and pb.get("playbook") == "market_research_workflow":
+                            src_pb = pb
+                            break
+                if src_pb and src_pb.get("playbook") == "market_research_workflow":
+                    for item in (src_pb.get("selection") or {}).get("selected") or []:
+                        if isinstance(item, dict) and item.get("symbol"):
+                            sym_u = str(item["symbol"]).upper()
+                            if sym_u not in selected:
+                                selected.append(sym_u)
+                    if not selected:
+                        for sec in src_pb.get("symbols") or []:
+                            if isinstance(sec, dict) and sec.get("symbol"):
+                                sym_u = str(sec["symbol"]).upper()
+                                if sym_u not in selected:
+                                    selected.append(sym_u)
+                max_news = int(action.params.get("max_news_symbols") or 3)
+                selected = selected[: max(1, min(3, max_news))]
+                if selected:
+                    action.params["symbol"] = selected[0]
+                    action.params["workflow_selected_symbols"] = list(selected)
+                    action.params["symbol_resolution_source"] = "workflow_selected"
+                    requested_symbol = requested_symbol or selected[0]
+                    if composite_plan is not None:
+                        for s in composite_plan.steps:
+                            if (
+                                s.status == "PLANNED"
+                                and (s.params or {}).get("bind_from_workflow")
+                                and not s.symbol
+                            ):
+                                s.symbol = selected[0]
+                                s.requested_symbols = list(selected)
+                                s.symbol_resolution_source = "workflow_selected"
+                                s.params = {**(s.params or {}), "symbol": selected[0]}
+                                break
+                    # Fan-out remaining selected symbols (bounded; no duplicates)
+                    extras = selected[1:]
+                    if extras and composite_plan is not None:
+                        insert_at = actions.index(action) + 1 if action in actions else len(actions)
+                        for extra_sym in extras:
+                            extra_params = {
+                                k: v
+                                for k, v in dict(action.params or {}).items()
+                                if k
+                                not in {
+                                    "symbol",
+                                    "composite_step_id",
+                                    "workflow_selected_symbols",
+                                }
+                            }
+                            extra_params["symbol"] = extra_sym
+                            extra_params["symbol_resolution_source"] = "workflow_selected"
+                            extra_params["bind_from_workflow"] = False
+                            extra_params["fanout_of"] = action.params.get("composite_step_id")
+                            actions.insert(
+                                insert_at,
+                                PlannedAction(
+                                    kind="playbook",
+                                    name="research_summary",
+                                    params=extra_params,
+                                    reasoning="composite:news_fanout",
+                                ),
+                            )
+                            insert_at += 1
+                            # Mirror accounting step on the plan
+                            from .composite import CompositeStep
+
+                            composite_plan.steps.append(
+                                CompositeStep(
+                                    step_id=f"fanout_{extra_sym}_{composite_plan.plan_id[-6:]}",
+                                    intent="news",
+                                    tool_or_playbook="research_summary",
+                                    symbol=extra_sym,
+                                    requested_symbols=[extra_sym],
+                                    symbol_resolution_source="workflow_selected",
+                                    data_mode=composite_plan.data_mode,
+                                    status="PLANNED",
+                                    params=dict(extra_params),
+                                )
+                            )
+                else:
+                    action.params["bind_from_workflow_empty"] = True
+                    warnings.append(
+                        "WORKFLOW_NEWS_SCOPE: no selected candidates after scan — "
+                        "news cannot bind to a symbol."
+                    )
+                    if composite_plan is not None:
+                        for s in composite_plan.steps:
+                            if (
+                                s.status == "PLANNED"
+                                and s.intent in {"news", "fundamentals", "congress"}
+                                and (s.params or {}).get("bind_from_workflow")
+                            ):
+                                s.status = "CANNOT_VERIFY"
+                                s.tool_or_playbook = None
+                                s.skip_reason = (
+                                    s.skip_reason
+                                    or "No workflow-selected candidates available for news scope."
+                                )
+                                s.symbol_resolution_source = "unresolved"
+                    # Do not invoke research_summary without a safely resolved symbol
+                    continue
 
         if action.kind in ("playbook", "tool", "explain_analysis"):
             if tool_used >= tool_budget:
                 warnings.append("Tool-call budget exhausted; remaining plans skipped.")
+                if composite_plan is not None:
+                    for s in composite_plan.steps:
+                        if s.status == "PLANNED" and s.tool_or_playbook:
+                            s.status = "SKIPPED"
+                            s.skip_reason = (
+                                s.skip_reason
+                                or "Skipped — tool-call budget exhausted for this turn."
+                            )
                 break
             tool_used += 1
 
@@ -663,11 +1090,40 @@ def handle_message(
                 rp = payload["respond_params"]
                 request_kind = request_kind or rp.get("request_kind")
                 requested_symbol = requested_symbol or rp.get("requested_symbol")
+                requested_symbol = requested_symbol or (
+                    (rp.get("requested_symbols") or [None])[0]
+                )
                 requested_data_mode = requested_data_mode or rp.get("requested_data_mode")
                 if rp.get("semantic_status"):
                     force_status = str(rp["semantic_status"])
                 if rp.get("verified") is False:
                     force_unverified = True
+                memory_decision = memory_decision or rp.get("memory_decision")
+                answer_source = answer_source or rp.get("answer_source")
+                research_episode_id = research_episode_id or rp.get("episode_id")
+                research_report_id = research_report_id or rp.get("report_id")
+                if rp.get("reuse"):
+                    reused_research = True
+                if isinstance(rp.get("news_compare_accounting"), dict):
+                    news_compare_accounting = dict(rp["news_compare_accounting"])
+                    if rp.get("requested_symbols"):
+                        news_compare_accounting["requested_symbols"] = list(
+                            rp["requested_symbols"]
+                        )
+                    if rp.get("comparison_status"):
+                        news_compare_accounting["comparison_status"] = rp[
+                            "comparison_status"
+                        ]
+            # Attach active episode report for GUI context on memory answers.
+            # Never attach when semantic_status is CANNOT_VERIFY — workflow PARTIAL
+            # must not overwrite a trusted live-safety / unavailable decision.
+            if action.name == "answer_from_memory" and not playbook_result:
+                ep = sess.research_memory.active_workflow_episode(require_fresh=False)
+                if ep is not None:
+                    research_episode_id = research_episode_id or ep.episode_id
+                    research_report_id = research_report_id or ep.report_id
+                    if (action.params or {}).get("semantic_status") != "CANNOT_VERIFY":
+                        playbook_result = dict(ep.report)
 
         if action.kind == "explain_analysis" and isinstance(payload, dict):
             draft_parts.append(payload.get("explain_draft") or "")
@@ -693,7 +1149,25 @@ def handle_message(
             else:
                 calc_clear = False
                 playbook_result = payload
+                if payload.get("playbook") == "market_research_workflow":
+                    from .research_workflow import apply_summary_voice
+
+                    apply_summary_voice(payload, message=message)
+                    playbook_result = payload
+                composite_playbook_results.append(dict(payload))
                 draft_parts.append(narrate_playbook_result(payload, mode=sess.mode))
+                # Standalone/composite research_summary: tool invoke success ≠ request complete
+                if payload.get("playbook") == "research_summary":
+                    if payload.get("force_unverified") or payload.get("status") in {
+                        "PARTIAL",
+                        "TOOL_ERROR",
+                        "CANNOT_VERIFY",
+                    }:
+                        force_unverified = True
+                    if payload.get("status") == "PARTIAL":
+                        force_status = force_status or "PARTIAL"
+                    if payload.get("request_complete") is False:
+                        force_unverified = True
             if not record.ok:
                 errors.append(record.error_message or "playbook failed")
             if calc_clear:
@@ -725,16 +1199,165 @@ def handle_message(
 
     draft = "\n\n".join(p for p in draft_parts if p).strip()
 
+    if composite_plan is not None:
+        mem_risk_pb = None
+        ep_for_risk = sess.research_memory.active_workflow_episode(require_fresh=False)
+        if ep_for_risk is not None and isinstance(ep_for_risk.report, dict):
+            mem_risk_pb = ep_for_risk.report
+        elif isinstance(sess.last_playbook_result, dict):
+            mem_risk_pb = sess.last_playbook_result
+        composite_plan = update_plan_after_execution(
+            composite_plan,
+            tools_executed=tools_executed,
+            playbook_results=composite_playbook_results,
+            memory_risk_evidence=mem_risk_pb,
+        )
+        header = narrate_composite_header(composite_plan)
+        draft = (header + draft).strip() if draft else header.strip()
+        gap_statuses = {"SKIPPED", "CANNOT_VERIFY", "FAILED"}
+        if any(
+            s.status in gap_statuses and not s.reuse for s in composite_plan.steps
+        ):
+            force_status = force_status or "PARTIAL"
+            force_unverified = True
+        # Composite turns are multi-task research accounting — never a single
+        # desk VERIFIED trade badge even when every step completed.
+        force_unverified = True
+        request_kind = request_kind or "composite_research"
+        # Multi-symbol news (or other multi-symbol composites): do not verify against
+        # a single sticky symbol — that falsely CANNOT_VERIFY when BAC+JPM both succeed.
+        completed_syms = {
+            str(s.symbol).upper()
+            for s in composite_plan.steps
+            if s.symbol and s.status == "COMPLETED"
+        }
+        if len(completed_syms) >= 2:
+            turn_symbol = None
+            requested_symbol = None
+            if isinstance(playbook_result, dict):
+                playbook_result = {
+                    **playbook_result,
+                    "symbol": None,
+                    "multi_symbols": sorted(completed_syms),
+                }
+            exec_steps = [
+                s
+                for s in composite_plan.steps
+                if s.tool_or_playbook or s.reuse or s.status != "PLANNED"
+            ]
+            if exec_steps and all(
+                s.status == "COMPLETED" or s.reuse for s in exec_steps
+            ):
+                force_status = force_status or "CONDITIONS_MET"
+            elif any(s.status == "COMPLETED" for s in exec_steps):
+                force_status = force_status or "PARTIAL"
+
+        # Phase 7.4H — retain verified per-symbol news evidence for follow-ups
+        news_mem = build_composite_news_memory_report(
+            composite_plan,
+            composite_playbook_results,
+            tools_executed=tools_executed,
+        )
+        if news_mem is not None:
+            news_eids = [
+                str(e.get("evidence_id"))
+                for e in (news_mem.get("evidence") or [])
+                if isinstance(e, dict) and e.get("evidence_id")
+            ]
+            for sec in news_mem.get("symbols") or []:
+                if not isinstance(sec, dict):
+                    continue
+                for eid in sec.get("evidence_ids") or []:
+                    if eid and eid not in news_eids:
+                        news_eids.append(str(eid))
+            sess.research_memory.record_from_playbook(
+                session_id=sess.session_id,
+                playbook_result=news_mem,
+                evidence_ids=news_eids,
+            )
+            # Multi-news must not sticky the last tool symbol as discourse primary
+            news_syms = [
+                str(s.get("symbol") or "").upper()
+                for s in (news_mem.get("symbols") or [])
+                if isinstance(s, dict) and s.get("symbol")
+            ]
+            if len(news_syms) >= 2:
+                sess.bound_symbol = None
+            # Honest overall status: mixed verified/unavailable news → PARTIAL
+            counts = news_mem.get("counts") if isinstance(news_mem.get("counts"), dict) else {}
+            verified_n = int(counts.get("evidence_verified") or 0)
+            requested_n = int(counts.get("requested") or 0)
+            if requested_n >= 2 and verified_n < requested_n:
+                force_status = "PARTIAL"
+                force_unverified = True
+            sess.last_playbook_result = news_mem
+            sess.last_status = news_mem.get("overall_status") or sess.last_status
+
+    # Standalone research_summary (non-composite) → news memory for follow-ups
+    if (
+        composite_plan is None
+        and isinstance(playbook_result, dict)
+        and playbook_result.get("playbook") == "research_summary"
+    ):
+        standalone_news = build_composite_news_memory_report(
+            None,
+            [playbook_result],
+            tools_executed=tools_executed,
+        )
+        if standalone_news is not None:
+            news_eids = [
+                str(e.get("evidence_id"))
+                for e in (standalone_news.get("evidence") or [])
+                if isinstance(e, dict) and e.get("evidence_id")
+            ]
+            sess.research_memory.record_from_playbook(
+                session_id=sess.session_id,
+                playbook_result=standalone_news,
+                evidence_ids=news_eids,
+            )
+
     # Turn-scoped calculated values only — never inherit another symbol's sticky bag
     calc: dict[str, Any] = {}
-    if playbook_result and playbook_result.get("calculated_values"):
+    if playbook_result and playbook_result.get("playbook") == "market_research_workflow":
+        request_kind = request_kind or "market_research_workflow"
+        # Prefixed keys only — bare entry/stop would collide across symbols
+        for sec in playbook_result.get("symbols") or []:
+            if not isinstance(sec, dict):
+                continue
+            sym = str(sec.get("symbol") or "").upper()
+            if not sym:
+                continue
+            for k, v in (sec.get("calculated_values") or {}).items():
+                calc[f"{sym}.{k}"] = v
+        vs = playbook_result.get("verification_status")
+        # Do not clobber a prior trusted CANNOT_VERIFY (e.g. live-eligibility follow-up)
+        if not force_status:
+            force_status = str(
+                playbook_result.get("overall_status") or vs or "PARTIAL"
+            )
+        # Research workflow: tool-chain completion is never a generic desk VERIFIED /
+        # scanner-thesis confirmation badge (Phase 7.2D).
+        force_unverified = True
+        if vs in {
+            "ANALYSIS_TOOLS_COMPLETED",
+            "VERIFIED_TOOLS",  # legacy pre-7.2D
+        } and playbook_result.get("overall_status") == "COMPLETED":
+            # Still research-only; keep verified=False unless no different setups
+            different = int((playbook_result.get("counts") or {}).get("different_setup_count") or 0)
+            theses = int(
+                (playbook_result.get("counts") or {}).get("scanner_theses_confirmed") or 0
+            )
+            force_unverified = True if different or theses == 0 else False
+    elif playbook_result and playbook_result.get("calculated_values"):
         pb_sym = str(playbook_result.get("symbol") or "").upper()
         req_sym = (requested_symbol or "").upper()
         if not req_sym or not pb_sym or pb_sym == req_sym:
             calc = dict(playbook_result["calculated_values"])
 
     turn_symbol = None
-    if requested_symbol:
+    if playbook_result and playbook_result.get("playbook") == "market_research_workflow":
+        turn_symbol = None  # multi-symbol report
+    elif requested_symbol:
         turn_symbol = str(requested_symbol).upper()
     elif playbook_result and playbook_result.get("symbol"):
         turn_symbol = str(playbook_result["symbol"]).upper()
@@ -742,20 +1365,27 @@ def handle_message(
         turn_symbol = sess.bound_symbol
 
     # Prefer turn evidence; fall back to symbol-filtered session bag for explanations
-    evidence_for_verify = turn_evidence or [
-        ev
-        for ev in sess.evidence_bag
-        if not turn_symbol
-        or not ev.get("symbol")
-        or str(ev.get("symbol")).upper() == turn_symbol
-    ]
+    if playbook_result and playbook_result.get("playbook") == "market_research_workflow":
+        evidence_for_verify = list(turn_evidence or playbook_result.get("evidence") or [])
+    else:
+        evidence_for_verify = turn_evidence or [
+            ev
+            for ev in sess.evidence_bag
+            if not turn_symbol
+            or not ev.get("symbol")
+            or str(ev.get("symbol")).upper() == turn_symbol
+        ]
 
     # Optional hosted synthesis from redacted evidence (still verifier-gated).
     # Never used when already on deterministic fallback.
+    # Skip for market_research_workflow — backend summary is authoritative.
     if (
         not fallback_deterministic
         and inference is not None
         and provider_name == "openai"
+        and not (
+            playbook_result and playbook_result.get("playbook") == "market_research_workflow"
+        )
         and any(t.kind in ("playbook", "tool", "explain_analysis") and t.ok for t in tools_executed)
     ):
         digest = evidence_digest_for_model(
@@ -779,9 +1409,16 @@ def handle_message(
 
     # ORB / planned-risk explanation: require evidence-backed OR high/low/trigger.
     # If the model omits them, replace with authoritative composer narration.
+    # Never replace a multi-symbol market_research_workflow draft — "explain …
+    # risks" in a scan request must stay on the research summary voice.
+    _is_research_workflow = bool(
+        playbook_result
+        and playbook_result.get("playbook") == "market_research_workflow"
+    ) or request_kind == "market_research_workflow"
     if (
         not trusted_refusal
         and not backend_current_conflict
+        and not _is_research_workflow
         and (
             request_kind == "explain_entry_risk"
             or wants_orb_risk_explanation(message)
@@ -802,6 +1439,106 @@ def handle_message(
                 "Model prose omitted required ORB evidence fields; "
                 "replaced with evidence-backed engine explanation."
             )
+
+    # Optional assisted composition (Phase 7.4J/L/N).
+    # Requires process flag AND session arm window — setup compares stay free when unarmed.
+    # Authorization is consumed atomically BEFORE the Responses dispatch (7.4N).
+    if (
+        may_attempt_assisted_composition(sess)
+        and not trusted_refusal
+        and not fallback_deterministic
+        and request_kind == "report_news_compare"
+        and isinstance(news_compare_accounting, dict)
+        and provider_name in {"openai", "research_memory", "composite_planner"}
+    ):
+        # Merge report-level fields if missing (memory path stores a slim accounting)
+        acct = dict(news_compare_accounting)
+        acct.setdefault("overall_report_status", (playbook_result or {}).get("overall_status"))
+        ep = sess.research_memory.active_workflow_episode(require_fresh=False)
+        if ep is not None and ep.playbook in {
+            "composite_news_research",
+            "research_summary",
+        }:
+            from .followups import build_news_compare_accounting as _bnca
+
+            acct = _bnca(
+                ep, list(acct.get("requested_symbols") or ep.selected_symbols)
+            )
+        digest = build_news_compare_digest(
+            accounting=acct,
+            backend_markdown=draft,
+            data_mode=sess.mode,
+        )
+        model_draft = None
+        prior_calls = int(
+            ((inference.usage.model_calls if inference and inference.usage else 0) or 0)
+        )
+        # Only call hosted compose when OpenAI provider is active AND hosted enabled
+        if provider.provider_id.value == "openai" and getattr(
+            provider, "enable_hosted", False
+        ):
+            ok_auth, auth_reason = try_consume_assisted_composition_authorization(sess)
+            if not ok_auth:
+                warnings.append(
+                    f"ASSISTED_COMPOSITION: authorization not available ({auth_reason}); "
+                    "backend draft retained (zero composition calls)."
+                )
+            else:
+                assisted_composition_attempted = True
+                SESSION_STORE.save(sess)
+                # One-call envelope: no rate-limit retries that would multiply Responses.
+                compose_budget = budget.model_copy(
+                    update={"rate_limit_retries": 0, "max_model_calls": max(1, prior_calls + 1)}
+                )
+                compose_request = plan_request.model_copy(update={"budget": compose_budget})
+                try:
+                    model_draft = provider.compose_answer(
+                        compose_request,
+                        evidence_digest=str(digest.to_jsonable()),
+                        prior=inference,
+                    )
+                except Exception:  # noqa: BLE001
+                    model_draft = None
+                    warnings.append(
+                        "ASSISTED_COMPOSITION: model compose failed; using backend draft."
+                    )
+                if inference is not None and inference.usage is not None:
+                    turn_usage = inference.usage
+                    composition_model_calls = max(
+                        0, int(turn_usage.model_calls or 0) - prior_calls
+                    )
+        else:
+            warnings.append(
+                "ASSISTED_COMPOSITION: session armed but hosted OpenAI provider "
+                "unavailable; backend draft retained (window not consumed)."
+            )
+        draft, assist_verdict = apply_assisted_composition(
+            backend_markdown=draft,
+            model_draft=model_draft,
+            digest=digest,
+            enabled=True,
+        )
+        if assist_verdict.used_model_draft:
+            warnings.append(
+                "ASSISTED_COMPOSITION: model explanation accepted after structural checks."
+            )
+            answer_source = "assisted_composition"
+        else:
+            warnings.append(
+                "ASSISTED_COMPOSITION: rejected or skipped ("
+                + ", ".join(assist_verdict.reasons[:4])
+                + "); backend draft retained."
+            )
+    elif (
+        assisted_composition_enabled()
+        and not may_attempt_assisted_composition(sess)
+        and request_kind == "report_news_compare"
+        and isinstance(news_compare_accounting, dict)
+    ):
+        warnings.append(
+            "ASSISTED_COMPOSITION: process enabled but session window not armed — "
+            "using deterministic ResearchMemory explanation (zero composition calls)."
+        )
 
     # Trusted policy refusals are not research trade plans — clear sticky calc for verify
     verify_calc = {} if trusted_refusal else calc
@@ -869,17 +1606,37 @@ def handle_message(
             )
 
     answer = verification.safe_answer_markdown
+    # Verifier / structured fallback must not erase composite task accounting
+    if composite_plan is not None:
+        header = narrate_composite_header(composite_plan)
+        if header and header.strip() not in (answer or ""):
+            answer = (header + (answer or "")).strip()
+            if any(
+                s.status in {"SKIPPED", "CANNOT_VERIFY", "FAILED"} and not s.reuse
+                for s in composite_plan.steps
+            ):
+                verification = VerificationResult(
+                    ok=verification.ok,
+                    verified=False,
+                    status=force_status or verification.status or "PARTIAL",
+                    bound_symbol=verification.bound_symbol,
+                    warnings=verification.warnings,
+                    rejected_claims=verification.rejected_claims,
+                    accepted_claims=verification.accepted_claims,
+                    safe_answer_markdown=answer,
+                    used_structured_fallback=verification.used_structured_fallback,
+                )
+                answer = verification.safe_answer_markdown
     sess.messages.append(ChatMessage(role=ChatRole.ASSISTANT, content=answer))
     # Accumulate advisory spend (local estimate — not a provider hard cap)
     sess.estimated_spend_usd = float(sess.estimated_spend_usd or 0.0) + float(
         turn_usage.estimated_cost_usd or 0.0
     )
-    SESSION_STORE.save(sess)
 
     # Response evidence: this turn only (prevents UI mixing prior symbol cards)
     response_evidence = turn_evidence[-20:] if turn_evidence else []
 
-    return AgentTurnResponse(
+    turn = AgentTurnResponse(
         session_id=sess.session_id,
         correlation_id=correlation_id,
         provider=provider_name,
@@ -910,7 +1667,25 @@ def handle_message(
         usage=turn_usage.model_dump(),
         research_only=True,
         fallback_deterministic=fallback_deterministic,
+        memory_decision=memory_decision,
+        answer_source=answer_source,
+        research_episode_id=research_episode_id,
+        research_report_id=research_report_id,
+        reused_research=reused_research,
+        composite_plan=composite_plan.to_public_dict() if composite_plan else None,
+        news_compare_accounting=news_compare_accounting,
+        symbols=list(
+            (news_compare_accounting or {}).get("requested_symbols")
+            or (playbook_result or {}).get("selected_symbols")
+            or ([turn_symbol] if turn_symbol else [])
+        ),
+        assisted_composition_armed=bool(sess.assisted_composition_armed),
+        assisted_composition_remaining=int(sess.assisted_composition_remaining or 0),
+        assisted_composition_attempted=bool(assisted_composition_attempted),
+        composition_model_calls=int(composition_model_calls or 0),
     )
+    SESSION_STORE.save(sess, turn_snapshot=turn.model_dump())
+    return turn
 
 
 def create_session(
@@ -926,8 +1701,28 @@ def create_session(
     )
 
 
+def resume_session(session_id: str) -> tuple[AgentSession, dict]:
+    """Load session from memory or SQLite; never restores paid authorizations."""
+    from .conversation_persist import conversation_history_payload
+
+    sess = SESSION_STORE.get(session_id)
+    # Disarm on every resume boundary
+    sess.assisted_composition_armed = False
+    sess.assisted_composition_remaining = 0
+    recovery = {
+        "ok": True,
+        "restored": bool(sess.restored_from_disk),
+        "warnings": list(sess.recovery_warnings or []),
+        "not_current": True,
+        "paid_authorizations_restored": False,
+        "episodes_loaded": len(sess.research_memory.episodes),
+    }
+    return sess, conversation_history_payload(sess, recovery)
+
+
 def reset_session(session_id: str) -> AgentSession:
     sess = SESSION_STORE.get(session_id)
     sess.reset_conversation()
+    SESSION_STORE.reset_persisted_contents(session_id)
     SESSION_STORE.save(sess)
     return sess

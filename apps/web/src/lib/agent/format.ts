@@ -12,14 +12,23 @@ export function statusTone(
 ): "pass" | "wait" | "block" | "muted" | "neutral" {
   switch (status) {
     case "CONDITIONS_MET":
+    case "COMPLETED":
+    case "VERIFIED_TOOLS":
+    case "ANALYSIS_TOOLS_COMPLETED":
+    case "SAME_SETUP":
       return "pass";
     case "CONDITIONS_NOT_MET":
+    case "PARTIAL":
+    case "COMPLETED_SCAN_ONLY":
+    case "SKIPPED":
+    case "CANNOT_VERIFY":
+    case "DIFFERENT_SETUP":
+    case "SCANNER_THESIS_UNCONFIRMED":
       return "wait";
     case "RISK_BLOCKED":
     case "TOOL_ERROR":
+    case "FAILED":
       return "block";
-    case "CANNOT_VERIFY":
-      return "wait";
     default:
       return "muted";
   }
@@ -50,6 +59,65 @@ export function isHistoricalMode(mode: string | null | undefined): boolean {
   return mode === "offline_fixture";
 }
 
+/** Trusted CURRENT / DELAYED / HISTORICAL label from workflow report or mode. */
+export function researchDataFreshnessBadge(
+  turn: AgentTurn | null | undefined,
+): "CURRENT" | "DELAYED" | "HISTORICAL" | null {
+  if (!turn) return null;
+  // Failed / empty ResearchMemory lookups have no market evidence — do not
+  // invent a HISTORICAL badge from session mode alone.
+  if (
+    turn.answer_source === "research_memory_unavailable" ||
+    (String(turn.request_kind || "").startsWith("report_") &&
+      !turn.reused_research &&
+      !turn.playbook_result)
+  ) {
+    return null;
+  }
+  const pb = turn.playbook_result as
+    | {
+        data_freshness_label?: string;
+        data_mode?: string;
+        scan?: { source?: string };
+        scan_source?: string;
+        playbook?: string;
+      }
+    | null
+    | undefined;
+  const labeled = String(pb?.data_freshness_label || "").toUpperCase();
+  if (labeled === "CURRENT" || labeled === "DELAYED" || labeled === "HISTORICAL") {
+    return labeled;
+  }
+  if (pb?.data_mode === "offline_fixture") {
+    return "HISTORICAL";
+  }
+  if (
+    String(pb?.scan?.source || pb?.scan_source || "")
+      .toLowerCase()
+      .includes("fixture")
+  ) {
+    return "HISTORICAL";
+  }
+  // Only infer from session mode when a research playbook actually ran.
+  const ranResearch = Boolean(
+    pb?.playbook ||
+      turn.tools_executed?.some(
+        (t) =>
+          t.ok &&
+          t.kind === "playbook" &&
+          (t.name === "market_scan" ||
+            t.name === "market_research_workflow" ||
+            t.name === "stock_analysis"),
+      ),
+  );
+  if (!ranResearch) return null;
+  if (turn.mode === "offline_fixture") return "HISTORICAL";
+  if (pb?.data_mode === "live_research" || turn.mode === "live_research") {
+    return "DELAYED";
+  }
+  return null;
+}
+
 export type ResearchLevels = {
   symbol: string | null;
   entryStatus: string | null;
@@ -65,7 +133,55 @@ export type ResearchLevels = {
   dataMode: string | null;
 };
 
+export function isMarketResearchWorkflow(turn: AgentTurn): boolean {
+  const pb = turn.playbook_result as { playbook?: string } | null | undefined;
+  const kind = turn.request_kind || "";
+  // Follow-up Q&A over a saved report should not re-render the full workflow card
+  // as if a new scan just ran (Phase 7.3B).
+  if (
+    kind.startsWith("report_") ||
+    turn.reused_research ||
+    turn.answer_source === "research_memory"
+  ) {
+    return false;
+  }
+  return (
+    kind === "market_research_workflow" ||
+    pb?.playbook === "market_research_workflow"
+  );
+}
+
+export function researchProvenanceLabel(turn: AgentTurn): string | null {
+  if (turn.answer_source === "assisted_composition") {
+    const calls = turn.composition_model_calls ?? turn.usage?.model_calls ?? 0;
+    return calls > 0
+      ? "Assisted composition (authorized model call)"
+      : "Assisted composition";
+  }
+  if (turn.reused_research || turn.answer_source === "research_memory") {
+    return "Reused research report";
+  }
+  if (turn.answer_source === "research_memory_unavailable") {
+    return "Research memory unavailable";
+  }
+  if (turn.memory_decision === "CANNOT_VERIFY") {
+    return null;
+  }
+  if (
+    turn.tools_executed?.some(
+      (t) => t.kind === "playbook" && t.name === "market_research_workflow" && t.ok
+    )
+  ) {
+    return "Newly calculated";
+  }
+  return null;
+}
+
 export function extractResearchLevels(turn: AgentTurn): ResearchLevels | null {
+  // Multi-symbol workflow uses AgentResearchWorkflowCard instead
+  if (isMarketResearchWorkflow(turn)) {
+    return null;
+  }
   // Never show a research card for mode-conflict / cannot-verify turns without levels
   if (turn.request_kind === "current_entry" && turn.status === "CANNOT_VERIFY") {
     return null;

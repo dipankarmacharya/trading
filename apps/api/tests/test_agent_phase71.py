@@ -109,6 +109,11 @@ class AgentPhase71Tests(unittest.TestCase):
         os.environ["TRADEROS_AGENT_LLM_MODEL"] = "gpt-6-luna"
         os.environ["OPENAI_API_KEY"] = "sk-test-phase71-not-real"
         os.environ.pop("TRADEROS_AGENT_LLM_API_KEY", None)
+        # Phase 7.4N — assisted restricted mode must not leak into general hosted tests
+        os.environ.pop("TRADEROS_AGENT_LLM_ENABLE_ASSISTED_COMPOSITION", None)
+        os.environ.pop("TRADEROS_AGENT_LLM_ALLOW_SESSION_ARM", None)
+        os.environ.pop("TRADEROS_AGENT_LLM_ASSISTED_ARM_SECRET", None)
+        os.environ.pop("TRADEROS_AGENT_LLM_ALLOW_HOSTED_PLANNING", None)
         os.environ["TRADEROS_AGENT_LLM_SESSION_BUDGET_USD"] = "0.50"
         os.environ["TRADEROS_AGENT_LLM_MAX_TOOL_CALLS"] = "5"
         os.environ["TRADEROS_AGENT_LLM_MAX_MODEL_CALLS"] = "2"
@@ -157,6 +162,11 @@ class AgentPhase71Tests(unittest.TestCase):
             "TRADEROS_AGENT_LLM_SESSION_BUDGET_USD",
             "TRADEROS_AGENT_LLM_MAX_TOOL_CALLS",
             "TRADEROS_AGENT_LLM_MAX_MODEL_CALLS",
+            "TRADEROS_AGENT_LLM_RATE_LIMIT_BACKOFF_SEC",
+            "TRADEROS_AGENT_LLM_ENABLE_ASSISTED_COMPOSITION",
+            "TRADEROS_AGENT_LLM_ALLOW_SESSION_ARM",
+            "TRADEROS_AGENT_LLM_ASSISTED_ARM_SECRET",
+            "TRADEROS_AGENT_LLM_ALLOW_HOSTED_PLANNING",
         ):
             os.environ.pop(k, None)
         self._tmp.cleanup()

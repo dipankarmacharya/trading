@@ -355,6 +355,56 @@ def verify_answer(
             used_structured_fallback=True,
         )
 
+    # Phase 7.2D — reject drafts that merge scanner thesis with a different analysis setup
+    if (
+        playbook_result
+        and playbook_result.get("playbook") == "market_research_workflow"
+        and (draft_markdown or "").strip()
+    ):
+        draft_l = (draft_markdown or "").lower()
+        _SCANNER_CONFIRMED_RE = re.compile(
+            r"(?i)("
+            r"scanner\s+(breakout|setup|thesis)\s+(confirmed|validated|verified)|"
+            r"confirmed\s+the\s+(original\s+)?(20[- ]?day\s+)?breakout|"
+            r"breakout_20d\s+(confirmed|validated|still\s+valid)|"
+            r"scanner\s+hit\s+(means|proves|confirms)\s+(entry|orb)|"
+            r"same\s+signal\s+as\s+the\s+scanner|"
+            r"buy\s+now|sell\s+now|current\s+trade\s+eligibility"
+            r")"
+        )
+        has_different = any(
+            isinstance(sec, dict)
+            and (sec or {}).get("setup_relationship") == "DIFFERENT_SETUP"
+            for sec in (playbook_result.get("symbols") or [])
+        )
+        if has_different and _SCANNER_CONFIRMED_RE.search(draft_l):
+            warnings.append(
+                "Rejected draft that claimed scanner thesis confirmation "
+                "while setup_relationship is DIFFERENT_SETUP."
+            )
+            # Prefer backend summary over model prose
+            safe = (playbook_result.get("summary_markdown") or "").strip() or compose_structured_fallback(
+                status=force_status or status or "PARTIAL",
+                symbol=symbol,
+                calculated=calculated_values or {},
+                playbook="market_research_workflow",
+                warnings=warnings,
+                mode=mode,
+            )
+            return VerificationResult(
+                ok=True,
+                verified=False,
+                status=force_status or status or "PARTIAL",
+                bound_symbol=symbol,
+                warnings=warnings,
+                rejected_claims=[],
+                safe_answer_markdown=safe
+                if safe.startswith("**Status:**")
+                else f"**Status:** `{force_status or status or 'PARTIAL'}` "
+                f"(from tools — not a trade recommendation)\n\n{safe}",
+                used_structured_fallback=not bool(playbook_result.get("summary_markdown")),
+            )
+
     # Only allow numbers from symbol-scoped evidence + this turn's calculated values
     allowed = _collect_allowed_numbers(scoped_evidence, calculated_values or {})
     allowed.update({"2026", "10", "19", "10.15", "09.00", "15", "10:15", "10:10"})

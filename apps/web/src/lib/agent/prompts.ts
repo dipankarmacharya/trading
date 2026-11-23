@@ -33,10 +33,36 @@ export const AGENT_SUGGESTED_PROMPTS: AgentSuggestedPrompt[] = [
     hint: "Runs the scanner playbook (not a buy list)",
   },
   {
+    id: "research-workflow",
+    label: "Scan + analyze (≤3)",
+    message:
+      "Scan the market using the original tools. Find matching setups, analyze up to three compatible stocks, check entry and risk, and explain the results simply.",
+    hint: "Full research workflow — scan then isolated analysis",
+  },
+  {
     id: "news",
     label: "TSLA headlines",
     message: "Show me TSLA headlines.",
     hint: "News / catalysts research summary",
+  },
+  {
+    id: "composite-tsla",
+    label: "TSLA + news + risk",
+    message:
+      "Analyze TSLA using available historical data, check the available news and risk, and explain the results simply.",
+    hint: "Composite plan — analysis, news, and risk accounted",
+  },
+  {
+    id: "timemachine-latest",
+    label: "Latest Time Machine",
+    message: "Explain my latest Time Machine results.",
+    hint: "Read-only simulation artifact — not a prediction",
+  },
+  {
+    id: "ticket-explain",
+    label: "Explain my ticket",
+    message: "Explain the status of my simulated ticket without changing it.",
+    hint: "Read-only ticket/broker explanation",
   },
   {
     id: "diagnostics",
@@ -64,11 +90,55 @@ export function nextQuestionSuggestions(opts: {
   status?: string | null;
   symbol?: string | null;
   mode?: string | null;
+  selectedSymbols?: string[] | null;
+  toolChainsCompleted?: number | null;
+  thesesConfirmed?: number | null;
 }): { label: string; message: string }[] {
   const kind = opts.requestKind || "";
   const status = opts.status || "";
-  const sym = (opts.symbol || "").toUpperCase();
+  const selected = (opts.selectedSymbols || [])
+    .map((s) => String(s || "").toUpperCase())
+    .filter(Boolean);
+  const sym = (opts.symbol || selected[0] || "").toUpperCase();
   const offline = opts.mode === "offline_fixture";
+  const toolsDone = Number(opts.toolChainsCompleted || 0);
+  const theses = Number(opts.thesesConfirmed || 0);
+
+  // Workflow follow-ups must win over generic CANNOT_VERIFY chips (which used to
+  // suggest Historical TSLA / BAC-unrelated actions after a delayed live scan).
+  if (kind === "market_research_workflow") {
+    const focus = selected[0] || sym;
+    const out: { label: string; message: string }[] = [];
+    if (focus) {
+      out.push({
+        label: `What's missing for ${focus}?`,
+        message: `What's missing for ${focus}?`,
+      });
+    }
+    if (selected.length >= 2) {
+      out.push({
+        label: "Compare scanner setups",
+        message: "Compare their scanner setups.",
+      });
+    }
+    out.push({
+      label: "Explain the data freshness",
+      message: "How recent is this scan data, and is it trade-eligible?",
+    });
+    if (toolsDone > 0 && theses > 0) {
+      out.push({
+        label: "Which theses confirmed?",
+        message: "Which scanner theses were independently confirmed?",
+      });
+    } else {
+      out.push({
+        label: "Why wasn't analysis completed?",
+        message: "Why was additional analysis not run for the selected stocks?",
+      });
+    }
+    // Never offer trade-entry when nothing is confirmed eligible.
+    return out.slice(0, 4);
+  }
 
   if (kind === "current_entry" || status === "CANNOT_VERIFY") {
     const out = [
@@ -83,8 +153,8 @@ export function nextQuestionSuggestions(opts: {
     ];
     if (sym && sym !== "TSLA") {
       out.unshift({
-        label: `Go back to TSLA`,
-        message: "Go back to TSLA.",
+        label: `Analyze ${sym} historically`,
+        message: `Analyze ${sym} using the historical offline fixture.`,
       });
     }
     return out.slice(0, 3);
@@ -129,12 +199,39 @@ export function nextQuestionSuggestions(opts: {
   if (kind === "market_scan") {
     return [
       {
+        label: "Deep-dive up to 3",
+        message:
+          "Scan the market and analyze up to three stocks matching supported breakout setups, including entry and risk.",
+      },
+      {
         label: "Analyze TSLA fixture",
         message: "Analyze TSLA using the historical offline fixture.",
       },
       {
         label: "What is a breakout?",
         message: "What does a breakout mean?",
+      },
+    ];
+  }
+
+  if (
+    kind === "report_why_status" ||
+    kind === "report_missing" ||
+    kind === "report_compare" ||
+    kind === "report_summarize_focus"
+  ) {
+    return [
+      {
+        label: "Compare scanner setups",
+        message: "Compare their scanner setups.",
+      },
+      {
+        label: "What's missing?",
+        message: "What's missing for the other two?",
+      },
+      {
+        label: "Scan again",
+        message: "Scan the market and analyze up to three stocks again.",
       },
     ];
   }

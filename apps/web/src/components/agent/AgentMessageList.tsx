@@ -4,11 +4,16 @@ import { useEffect, useRef } from "react";
 import type { AgentTurn } from "@/lib/api/types";
 import { AgentMarkdown } from "@/components/agent/AgentMarkdown";
 import { AgentResearchCard } from "@/components/agent/AgentResearchCard";
+import { AgentResearchWorkflowCard } from "@/components/agent/AgentResearchWorkflowCard";
+import { AgentCompositePlanCard } from "@/components/agent/AgentCompositePlanCard";
 import { AgentEvidencePanel } from "@/components/agent/AgentEvidencePanel";
 import {
   extractResearchLevels,
   isHistoricalMode,
+  isMarketResearchWorkflow,
   modeLabel,
+  researchProvenanceLabel,
+  researchDataFreshnessBadge,
   statusTone,
 } from "@/lib/agent/format";
 import { nextQuestionSuggestions } from "@/lib/agent/prompts";
@@ -119,9 +124,19 @@ export function AgentMessageList({
         }
 
         const turn = m.turn;
-        const levels = turn ? extractResearchLevels(turn) : null;
+        const workflow = turn ? isMarketResearchWorkflow(turn) : false;
+        const memoryFollowup = Boolean(
+          turn?.reused_research || turn?.answer_source === "research_memory"
+        );
+        const memoryUnavailable =
+          turn?.answer_source === "research_memory_unavailable";
+        const levels =
+          turn && !workflow && !memoryFollowup
+            ? extractResearchLevels(turn)
+            : null;
         const historical = turn ? isHistoricalMode(turn.mode) : false;
         const liveMode = turn?.mode === "live_research";
+        const provenance = turn ? researchProvenanceLabel(turn) : null;
         const isLastAssistant =
           !m.pending &&
           m.role === "assistant" &&
@@ -133,8 +148,46 @@ export function AgentMessageList({
                 status: turn.status,
                 symbol: turn.requested_symbol || turn.bound_symbol,
                 mode: turn.mode,
+                selectedSymbols: (() => {
+                  const pb = turn.playbook_result as
+                    | {
+                        symbols?: Array<{ symbol?: string }>;
+                        selection?: { selected?: Array<{ symbol?: string }> };
+                        counts?: {
+                          tool_chains_completed?: number;
+                          scanner_theses_confirmed?: number;
+                        };
+                      }
+                    | null
+                    | undefined;
+                  const fromSymbols = (pb?.symbols || [])
+                    .map((s) => s.symbol || "")
+                    .filter(Boolean);
+                  if (fromSymbols.length) return fromSymbols;
+                  return (pb?.selection?.selected || [])
+                    .map((s) => s.symbol || "")
+                    .filter(Boolean);
+                })(),
+                toolChainsCompleted: (
+                  turn.playbook_result as
+                    | { counts?: { tool_chains_completed?: number } }
+                    | null
+                    | undefined
+                )?.counts?.tool_chains_completed,
+                thesesConfirmed: (
+                  turn.playbook_result as
+                    | { counts?: { scanner_theses_confirmed?: number } }
+                    | null
+                    | undefined
+                )?.counts?.scanner_theses_confirmed,
               })
             : [];
+        const workflowPartial =
+          workflow &&
+          (turn?.status === "PARTIAL" ||
+            turn?.status === "COMPLETED_SCAN_ONLY" ||
+            turn?.status === "CANNOT_VERIFY" ||
+            !turn?.verified);
 
         return (
           <div key={m.id} className="flex justify-start">
@@ -151,15 +204,57 @@ export function AgentMessageList({
                     {turn.status}
                   </StatusBadge>
                 ) : null}
-                {turn ? (
+                {turn && workflow ? (
+                  <StatusBadge tone={workflowPartial ? "wait" : "pass"}>
+                    {workflowPartial
+                      ? "Partial research"
+                      : "Analysis tools completed"}
+                  </StatusBadge>
+                ) : turn && memoryFollowup ? (
+                  <StatusBadge tone="neutral">From saved report</StatusBadge>
+                ) : turn && memoryUnavailable ? (
+                  <StatusBadge tone="wait">No saved report yet</StatusBadge>
+                ) : turn && turn.status === "PARTIAL" ? (
+                  <StatusBadge tone="wait">
+                    {turn.verified ? "Partial" : "Partial · Unverified"}
+                  </StatusBadge>
+                ) : turn && turn.status === "CANNOT_VERIFY" ? null : turn ? (
                   <StatusBadge tone={turn.verified ? "pass" : "wait"}>
                     {turn.verified ? "Verified" : "Unverified"}
                   </StatusBadge>
                 ) : null}
-                {historical ? (
+                {provenance ? (
+                  <StatusBadge tone="neutral">{provenance}</StatusBadge>
+                ) : null}
+                {turn?.research_report_id ? (
+                  <StatusBadge tone="neutral">
+                    {turn.research_report_id}
+                  </StatusBadge>
+                ) : null}
+                {(() => {
+                  const freshness = researchDataFreshnessBadge(turn);
+                  if (!freshness) return null;
+                  return (
+                    <StatusBadge
+                      tone={
+                        freshness === "HISTORICAL"
+                          ? "wait"
+                          : freshness === "DELAYED"
+                            ? "wait"
+                            : "neutral"
+                      }
+                    >
+                      {freshness}
+                    </StatusBadge>
+                  );
+                })()}
+                {historical &&
+                !memoryUnavailable &&
+                !researchDataFreshnessBadge(turn) &&
+                Boolean(turn?.playbook_result) ? (
                   <StatusBadge tone="wait">Historical fixture</StatusBadge>
                 ) : null}
-                {liveMode ? (
+                {liveMode && researchDataFreshnessBadge(turn) !== "CURRENT" ? (
                   <StatusBadge tone="neutral">Live research mode</StatusBadge>
                 ) : null}
               </div>
@@ -173,6 +268,14 @@ export function AgentMessageList({
               ) : (
                 <AgentMarkdown text={m.text} />
               )}
+
+              {workflow && turn && !m.pending ? (
+                <AgentResearchWorkflowCard turn={turn} />
+              ) : null}
+
+              {turn?.composite_plan && !m.pending ? (
+                <AgentCompositePlanCard turn={turn} />
+              ) : null}
 
               {levels ? (
                 <AgentResearchCard

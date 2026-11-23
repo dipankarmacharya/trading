@@ -1,6 +1,6 @@
 # TraderOS Web (`apps/web`)
 
-Phase **6.3** — Local paper research workstation + **AI Assistant** conversational GUI (`/agent`). Prefer repo `./scripts/dev-start.sh` for Mac startup. See root `TRADEROS_USER_GUIDE.md` and `TRADEROS_AGENT_UI.md`.
+Phase **6.3 / 7.2B** — Local paper research workstation + **AI Assistant** (`/agent`), including **scan → ≤3 analyze** research workflow UI. Prefer repo `./scripts/dev-start.sh` for Mac startup. See root `TRADEROS_USER_GUIDE.md`, `TRADEROS_AGENT_UI.md`, and `TRADEROS_AGENT_PHASE72B_REPORT.md`.
 
 ## Stack
 

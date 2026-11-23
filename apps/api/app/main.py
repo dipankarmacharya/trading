@@ -170,7 +170,13 @@ app.add_middleware(
     allow_origins=list(_settings.cors_origins),
     allow_credentials=True,
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "Accept"],
+    allow_headers=[
+        "Authorization",
+        "Content-Type",
+        "Accept",
+        # Phase 7.4M — ops arm secret for assisted composition (value never logged)
+        "X-TraderOS-Assisted-Arm-Secret",
+    ],
 )
 
 # Phase 6.1 — deterministic agent registry + playbooks (no LLM / no chat UI)

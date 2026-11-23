@@ -260,12 +260,62 @@ def narrate_playbook_result(result: dict[str, Any], *, mode: str) -> str:
 
     if pb == "market_scan":
         hits = result.get("hit_count") or 0
-        lines.append(f"Market scan (`{result.get('mode')}`) finished with status `{status}`.")
-        lines.append(f"Engine reported **{hits}** setup hit(s).")
-        lines.append("Scanner matches are chart-rule hits, not buy signals.")
-        if mode == "offline_fixture":
-            lines.append("Scan used offline/fixture data when configured.")
+        freshness = str(result.get("data_freshness_label") or "").upper()
+        if not freshness:
+            if result.get("data_mode") == "offline_fixture" or mode == "offline_fixture":
+                freshness = "HISTORICAL"
+            else:
+                freshness = "DELAYED"
+        as_of = result.get("data_as_of") or "n/a"
+        source = result.get("scan_source") or result.get("source") or "n/a"
+        lines.append("### Market scan summary")
+        lines.append("")
+        lines.append(
+            f"**Conclusion:** Scanner finished with status `{status}` and found "
+            f"**{hits}** chart-pattern match(es). These are research hits — "
+            "not buy signals or current trade eligibility."
+        )
+        lines.append("")
+        lines.append(
+            f"**How recent is this?** Data mode **`{freshness}`** · source `{source}` · "
+            f"observation as-of **`{as_of}`** · "
+            f"source_type `{result.get('source_type') or 'n/a'}` · "
+            f"freshness_class `{result.get('freshness_class') or 'n/a'}`."
+        )
+        if freshness == "HISTORICAL":
+            lines.append(
+                "This run used a **historical / classroom fixture**, not present-day "
+                "market prices."
+            )
+        elif freshness == "DELAYED":
+            lines.append(
+                "This is **delayed** market data (typically last available session close "
+                "from Yahoo) — not NBBO / not a live trading feed. Known reporting delay: "
+                "end-of-day / vendor delay; exact exchange latency is unknown."
+            )
+        else:
+            lines.append(
+                "Labeled CURRENT only when tool evidence reports realtime freshness — "
+                "still research-only."
+            )
+        lines.append(
+            "Original scanner filter rules were evaluated by the allowlisted scanner tool "
+            f"(`{result.get('mode')}` mode). Results **cannot** by themselves authorize "
+            "current trading."
+        )
+        if result.get("warnings"):
+            for w in (result.get("warnings") or [])[:3]:
+                lines.append(f"Warning: {w}")
         return "\n".join(lines)
+
+    if pb == "market_research_workflow":
+        summary = result.get("summary_markdown")
+        if isinstance(summary, str) and summary.strip():
+            return summary.strip()
+        # Fallback if voice helpers were not applied
+        from .research_workflow import build_concise_summary_markdown
+
+        return build_concise_summary_markdown(result)
 
     if pb == "research_summary":
         lines.append(f"Research summary for **{symbol or 'desk'}** (context only).")
@@ -274,6 +324,17 @@ def narrate_playbook_result(result: dict[str, Any], *, mode: str) -> str:
             ok = sec.get("ok")
             supports = sec.get("supports") or ""
             lines.append(f"- {name}: {'ok' if ok else 'failed'} — {supports}")
+        if status == "PARTIAL" or result.get("request_complete") is False:
+            failed = [
+                name
+                for name, sec in sections.items()
+                if isinstance(sec, dict) and not sec.get("ok")
+            ]
+            lines.append(
+                f"Request status: `PARTIAL` — completed some research legs"
+                + (f" but not: {', '.join(failed)}" if failed else "")
+                + ". This is **not** a fully verified research completion."
+            )
         lines.append("News/SEC/congress are **not** automatic trade signals.")
         return "\n".join(lines)
 

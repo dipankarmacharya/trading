@@ -58,9 +58,11 @@ import {
   type WatchlistResponse,
   type WorkspaceStatus,
   type AgentDataMode,
+  type AgentConversationsResponse,
   type AgentMessageResponse,
   type AgentProviderResponse,
   type AgentResetResponse,
+  type AgentResumeResponse,
   type AgentSessionCreateResponse,
   type AgentSessionGetResponse,
 } from "@/lib/api/types";
@@ -913,6 +915,35 @@ export const api = {
       }),
     }, asOpts(baseUrlOrOpts)),
 
+  agentListConversations: (
+    opts?: { mode?: AgentDataMode | string; limit?: number },
+    baseUrlOrOpts?: string | RequestOptions,
+  ) => {
+    const params = new URLSearchParams();
+    if (opts?.mode) params.set("mode", String(opts.mode));
+    if (opts?.limit != null) params.set("limit", String(opts.limit));
+    const q = params.toString();
+    return request<AgentConversationsResponse>(
+      `/api/agent/conversations${q ? `?${q}` : ""}`,
+      undefined,
+      asOpts(baseUrlOrOpts),
+    );
+  },
+
+  agentResumeSession: (sessionId: string, baseUrlOrOpts?: string | RequestOptions) =>
+    request<AgentResumeResponse>(
+      `/api/agent/session/${encodeURIComponent(sessionId)}/resume`,
+      { method: "POST" },
+      asOpts(baseUrlOrOpts),
+    ),
+
+  agentGetHistory: (sessionId: string, baseUrlOrOpts?: string | RequestOptions) =>
+    request<AgentResumeResponse>(
+      `/api/agent/session/${encodeURIComponent(sessionId)}/history`,
+      undefined,
+      asOpts(baseUrlOrOpts),
+    ),
+
   agentGetSession: (sessionId: string, baseUrlOrOpts?: string | RequestOptions) =>
     request<AgentSessionGetResponse>(
       `/api/agent/session/${encodeURIComponent(sessionId)}`,
@@ -944,6 +975,13 @@ export const api = {
     request<AgentResetResponse>(
       `/api/agent/session/${encodeURIComponent(sessionId)}/reset`,
       { method: "POST" },
+      asOpts(baseUrlOrOpts),
+    ),
+
+  agentDeleteSession: (sessionId: string, baseUrlOrOpts?: string | RequestOptions) =>
+    request<{ deleted?: boolean; session_id?: string }>(
+      `/api/agent/session/${encodeURIComponent(sessionId)}`,
+      { method: "DELETE" },
       asOpts(baseUrlOrOpts),
     ),
 };

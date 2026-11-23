@@ -1,7 +1,7 @@
-# TraderOS Agent — Phase 7.2A Architecture
+# TraderOS Agent — Phase 7.2 Architecture
 
-**Status:** Architecture & planning only (no 7.2B implementation)  
-**Baseline:** Local Git checkpoint `96c7251` — Phase 7.1 accepted  
+**Status:** Phase 7.2B implemented · **7.2D fidelity corrections applied** (see `TRADEROS_AGENT_PHASE72D_REPORT.md`)  
+**Baseline:** Local Git checkpoint `96c7251` — Phase 7.1 accepted · 7.2A docs `581e4c3`  
 **Provider left as:** `deterministic` · `TRADEROS_AGENT_LLM_ENABLE_HOSTED=false`  
 **Date:** 2026-11-04
 
@@ -77,7 +77,7 @@ Companion docs:
 
 ---
 
-## 3. Required changes for multi-tool orchestration (7.2B — design only)
+## 3. Required changes for multi-tool orchestration (7.2B — **shipped**)
 
 ### 3.1 New trusted workflow playbook (backend, not prompt-only)
 

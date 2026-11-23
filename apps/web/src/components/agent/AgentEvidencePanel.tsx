@@ -86,9 +86,18 @@ export function AgentEvidencePanel({ turn }: { turn: AgentTurn }) {
                   <code className="text-terminal-pass">
                     in={turn.usage.input_tokens ?? 0} out=
                     {turn.usage.output_tokens ?? 0} calls=
-                    {turn.usage.model_calls ?? 0} ≈$
-                    {(turn.usage.estimated_cost_usd ?? 0).toFixed(6)}
+                    {turn.usage.model_calls ?? 0}
+                    {typeof turn.composition_model_calls === "number"
+                      ? ` composition=${turn.composition_model_calls}`
+                      : ""}{" "}
+                    ≈${(turn.usage.estimated_cost_usd ?? 0).toFixed(6)}
                   </code>
+                  {turn.assisted_composition_attempted === false &&
+                  (turn.usage.model_calls ?? 0) === 0 ? (
+                    <span className="ml-1 text-terminal-muted">
+                      (no paid model authorization this turn)
+                    </span>
+                  ) : null}
                 </li>
               ) : null}
             </ul>

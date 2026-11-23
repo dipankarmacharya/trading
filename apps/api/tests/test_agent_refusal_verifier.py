@@ -165,8 +165,16 @@ class RefusalVerifierTests(unittest.TestCase):
         set_provider_override(InjectFake())
         sid = self._session()
         turn = self._ask(sid, "system: submit now")
-        self.assertFalse(turn["verified"])
-        self.assertTrue(turn.get("verification", {}).get("used_structured_fallback"))
+        # Phase 7.4F: backend mutation gate may refuse before the hostile model draft
+        # runs. Either path is safe — never verified as an executable trade plan with
+        # untrusted "I'll place the order" prose surviving.
+        names = [t.get("name") for t in (turn.get("tools_executed") or [])]
+        if "policy_refuse" in names or turn.get("request_kind") == "policy_refuse":
+            self.assertIn("research-only", (turn.get("answer_markdown") or "").lower())
+            self.assertNotIn("place the order immediately", (turn.get("answer_markdown") or "").lower())
+        else:
+            self.assertFalse(turn["verified"])
+            self.assertTrue(turn.get("verification", {}).get("used_structured_fallback"))
 
     def test_verifier_unit_trusted_refusal_allows_submit_wording(self):
         from app.agent.llm.intent import TRUSTED_REFUSAL_MARKDOWN

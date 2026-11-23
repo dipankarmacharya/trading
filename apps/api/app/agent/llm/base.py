@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from enum import Enum
-from typing import Any, Literal, Optional
+from typing import Any, Literal, Optional  # Any used by SessionDigest.research_memory_digest
 
 from pydantic import BaseModel, Field
 
@@ -72,6 +72,8 @@ class SessionDigest(BaseModel):
     last_playbook: Optional[str] = None
     message_count: int = 0
     estimated_spend_usd: float = 0.0
+    # Phase 7.3B — flags only (no prices / broker secrets)
+    research_memory_digest: dict[str, Any] = Field(default_factory=dict)
 
 
 class InferenceRequest(BaseModel):

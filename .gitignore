@@ -59,8 +59,13 @@ yarn-error.log*
 
 # Local databases / logs / job artifacts
 *.db
+*.db-wal
+*.db-shm
+*.db-journal
 *.sqlite
 *.sqlite3
+*.sqlite-wal
+*.sqlite-shm
 apps/api/data/
 apps/api/LIVE_CONNECTIVITY.txt
 *.log

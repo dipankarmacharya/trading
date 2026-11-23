@@ -1390,6 +1390,70 @@ export interface AgentSessionInfo {
   last_status?: string | null;
   last_playbook?: string | null;
   last_calculated_values?: Record<string, unknown>;
+  restored_from_disk?: boolean;
+  recovery_warnings?: string[];
+  research_episode_count?: number;
+  assisted_composition_armed?: boolean;
+  assisted_composition_remaining?: number;
+  assisted_composition_attempts?: number;
+  estimated_spend_usd?: number;
+  last_data_mode?: string | null;
+}
+
+export interface AgentConversationListItem {
+  session_id: string;
+  mode: AgentDataMode | string;
+  title: string;
+  bound_symbol?: string | null;
+  created_at?: string;
+  updated_at?: string;
+  last_status?: string | null;
+  last_playbook?: string | null;
+  last_data_mode?: string | null;
+  schema_version?: number;
+}
+
+export interface AgentConversationsResponse {
+  what?: string;
+  why?: string;
+  phase?: string;
+  access_model?: string;
+  note?: string;
+  conversations: AgentConversationListItem[];
+}
+
+export interface AgentHistoryMessage {
+  seq: number;
+  role: string;
+  content: string;
+  content_kind?: string;
+  turn?: AgentTurn | null;
+}
+
+export interface AgentResumeResponse {
+  what?: string;
+  why?: string;
+  phase?: string;
+  access_model?: string;
+  session: AgentSessionInfo;
+  messages: AgentHistoryMessage[];
+  research_memory?: {
+    episode_count?: number;
+    selected_symbols?: string[];
+    active_report_id?: string | null;
+    active_episode_id?: string | null;
+    data_mode?: string | null;
+    captured_at?: string | null;
+    not_current?: boolean;
+  };
+  recovery?: {
+    ok?: boolean;
+    restored?: boolean;
+    warnings?: string[];
+    not_current?: boolean;
+    paid_authorizations_restored?: boolean;
+    episodes_loaded?: number;
+  };
 }
 
 export interface AgentSessionCreateResponse {
@@ -1473,6 +1537,22 @@ export interface AgentTurn {
   usage?: AgentTurnUsage | null;
   research_only?: boolean;
   fallback_deterministic?: boolean;
+  /** Phase 7.3B — ResearchMemory follow-up provenance */
+  memory_decision?: string | null;
+  answer_source?: string | null;
+  research_episode_id?: string | null;
+  research_report_id?: string | null;
+  reused_research?: boolean;
+  /** Phase 7.4B — inspectable multi-task plan (backend-authoritative) */
+  composite_plan?: Record<string, unknown> | null;
+  /** Phase 7.4J — multi-news comparison accounting (requested symbols retained) */
+  news_compare_accounting?: Record<string, unknown> | null;
+  symbols?: string[];
+  /** Phase 7.4L — assisted composition lifecycle (server-authorized; not prompt-controlled) */
+  assisted_composition_armed?: boolean;
+  assisted_composition_remaining?: number;
+  assisted_composition_attempted?: boolean;
+  composition_model_calls?: number;
 }
 
 export interface AgentMessageResponse {

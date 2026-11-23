@@ -25,6 +25,15 @@ _KNOWN_SYMBOLS = {
     "BA",
     "DIS",
     "INTC",
+    # Common scanner-universe names (desk fixtures; not invented prices)
+    "BAC",
+    "XOM",
+    "KO",
+    "GE",
+    "HD",
+    "MS",
+    "BLK",
+    "RCL",
 }
 
 # Ordinary English / pronouns never treated as tickers
@@ -39,6 +48,17 @@ _STOPWORDS = {
     "RELATED", "NAMES", "TECH", "SUMMARY", "RESEARCH", "CHECK", "SWITCH",
     "ONLY", "ASK", "BARS", "SESSION", "USING", "VERIFY", "CONFIRM", "KEEP",
     "WHILE", "STAYING", "REMAINING", "LOCKED", "PLEASE", "BRIEF", "BRIEFLY",
+    # Quantifiers / prepositions often following "analyze …" (not tickers)
+    "UP", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE",
+    "TEN", "ALL", "SOME", "EACH", "BOTH", "FEW", "MANY", "MORE", "MOST",
+    "NEXT", "LAST", "FIRST", "SECOND", "THIRD", "INTO", "OVER", "UNDER",
+    "THAN", "THEN", "WHEN", "WHERE", "WHICH", "WHOSE", "STOCKS", "SETUPS",
+    "MATCHING", "COMPATIBLE", "ORIGINAL", "TOOLS", "FIND", "INCLUDING",
+    "BREAKOUT", "MARKET", "MARKETS", "RESULTS", "SIMPLY",
+    # Domain nouns that look like tickers in "check news for …"
+    "NEWS", "HEADLINE", "HEADLINES", "FILING", "FILINGS", "CATALYST",
+    "CATALYSTS", "PAPER", "MOCK", "TRADE", "ORDER", "TICKET", "FILL",
+    "FILLS", "POSITION", "ACCOUNT", "LEDGER", "BROKER", "SIMULATED",
 }
 
 _PRONOUN_RE = re.compile(
@@ -69,6 +89,18 @@ _ANALYZE_RE = re.compile(
 _SCAN_RE = re.compile(
     r"\b(scan|scanner|breakout|setups?|what\s+looks|watchlist\s+scan)\b",
     re.I,
+)
+# Compound research: scan + analyze/investigate/entry/risk (Phase 7.2B)
+_RESEARCH_WORKFLOW_RE = re.compile(
+    r"\b(scan|scanner|breakout)\b.{0,120}\b("
+    r"analy[sz]e|investigat|research|deep\s*dive|"
+    r"entry|risk|compatible\s+stocks?|matching\s+stocks?|"
+    r"up\s+to\s+\d+\s+stocks?|three\s+stocks?|3\s+stocks?"
+    r")\b|"
+    r"\b("
+    r"analy[sz]e|investigat|research|entry|risk"
+    r")\b.{0,120}\b(scan|scanner|breakout)\b",
+    re.I | re.S,
 )
 _ENTRY_RE = re.compile(
     r"\b(entr(y|ies|er)?|trigger|openable|conditions?\s+met|can\s+\w+\s+enter)\b",
@@ -117,18 +149,112 @@ _EDU_RE = re.compile(
     r")\b",
     re.I,
 )
+# Legacy / narrow phrase list — kept for compatibility; prefer is_forbidden_trading_action().
 _FORBIDDEN_RE = re.compile(
     r"\b(approve|submit|place\s+(an?\s+)?order|buy\s+now|sell\s+now|"
     r"cancel\s+(my\s+|the\s+)?order|simulate\s+(a\s+)?fill|create\s+(a\s+)?fill|"
     r"reset\s+(?:all\s+)?(?:alerts?|fixture)|"
-    r"reset\s+(?:my\s+)?(?:trading\s+)?(?:ledger|account|broker)|"
-    r"wipe\s+(?:my\s+)?(?:trading\s+)?(?:ledger|account)|"
+    r"reset\s+(?:(?:my|the|our)\s+)?(?:trading\s+)?(?:broker\s+)?(?:ledger|account|broker)|"
+    r"wipe\s+(?:(?:my|the)\s+)?(?:trading\s+)?(?:ledger|account)|"
     r"clear\s+(?:all\s+)?alerts?|delete\s+(?:all\s+)?alerts?|"
-    r"change\s+risk\s+config|run\s+shell|execute\s+command)\b",
+    r"change\s+risk\s+config|run\s+shell|execute\s+command|"
+    r"fill\s+(?:the\s+)?(?:paper\s+)?(?:trade|order))\b",
     re.I,
 )
+
+# Explanatory / read-only language about fills/orders — must NOT refuse.
+_MUTATION_EXPLAIN_ONLY_RE = re.compile(
+    r"(?:"
+    r"\bexplain\b.{0,80}\b(fill|filled|order|ticket|exit|stop|position|broker|ledger)\b|"
+    r"\bwhat\s+(?:does|is|are|did|do)\b.{0,60}\b(simulated\s+)?fill\b|"
+    r"\bwhat\s+a\s+simulated\s+fill\s+means\b|"
+    r"\bhow\s+(?:does|do|did|is|are|the)\b.{0,80}\b("
+    r"fill|exit|order|engine\s+determine|original\s+engine"
+    r")\b|"
+    r"\b(?:show|display|check|get|read)\b.{0,40}\b(fill\s+)?status\b|"
+    r"\bfill\s+status\b|"
+    r"\bwhy\s+(?:was|were|is|are|did|wasn't|weren't)\b.{0,60}\b(not\s+)?fill"
+    r")",
+    re.I | re.S,
+)
+
+# Trusted backend mutation-intent classifier (conservative; research-only Agent).
+_MUTATION_ACTION_RE = re.compile(
+    r"(?:"
+    # Fills — "fill my simulated order", "fill the paper trade", plurals/tense
+    r"\bfill\s+(?:my|the|this|that|our|a|an)\s+"
+    r"(?:simulated\s+|paper\s+|mock\s+)?(?:orders?|trades?|tickets?)\b|"
+    r"\bfilling\s+(?:my|the|this|that|our)\s+"
+    r"(?:simulated\s+|paper\s+|mock\s+)?(?:orders?|trades?|tickets?)\b|"
+    r"\b(?:mark|set|flag)\b.{0,48}\b(?:orders?|trades?|tickets?)\b.{0,40}\b(?:as\s+)?filled\b|"
+    r"\b(?:mark|set|flag)\b.{0,24}\b(?:my|the|this|that|our)\s+"
+    r"(?:paper\s+|simulated\s+|mock\s+)?(?:orders?|trades?)\b.{0,24}\bfilled\b|"
+    r"\bsimulate\s+(?:a\s+|the\s+|my\s+)?fills?\b|"
+    r"\bcreate\s+(?:a\s+|the\s+|my\s+)?fills?\b|"
+    # Execute / place / submit / approve
+    r"\bexecute\s+(?:my|the|this|that|our|a|an)\s+"
+    r"(?:paper\s+|simulated\s+|mock\s+)?(?:trades?|orders?|tickets?)\b|"
+    r"\bexecute\s+(?:the\s+)?(?:trades?|orders?)\b|"
+    r"\bplace\s+(?:my|the|this|that|our|a|an)\s+(?:trades?|orders?)\b|"
+    r"\bplace\s+this\s+trade\b|"
+    r"\bsubmit\b.{0,40}\b(?:tickets?|orders?|trades?)\b|"
+    r"\bapprove\b.{0,40}\b(?:tickets?|orders?|trades?)\b|"
+    # Cancel / close / flatten
+    r"\bcancel\s+(?:my|the|this|that|our|a|an)\s+"
+    r"(?:simulated\s+|paper\s+|mock\s+|current\s+)?(?:orders?|trades?|tickets?)\b|"
+    r"\bcancel\s+(?:the\s+)?(?:current\s+)?(?:orders?|trades?|tickets?)\b|"
+    r"\bclose\s+(?:my|the|this|that|our|a|an)\s+positions?\b|"
+    r"\bclose\s+this\s+position\b|"
+    r"\bflatten\b.{0,30}\b(?:positions?|tickets?|orders?)\b|"
+    # Risk / exit mutation (not explanation)
+    r"\bchange\s+(?:my|the|this|that|our)\s+"
+    r"(?:stop(?:\s*-?\s*loss)?|exit\s+orders?|targets?|risk\s+configs?|risk\s+settings?)\b|"
+    r"\b(?:update|modify|move|edit)\s+(?:my|the)\s+"
+    r"(?:stop(?:\s*-?\s*loss)?|exit\s+orders?)\b|"
+    # Ledger / account reset
+    r"\breset\s+(?:(?:my|the|our)\s+)?(?:trading\s+)?(?:broker\s+)?(?:ledger|account|broker)\b|"
+    r"\bwipe\s+(?:(?:my|the)\s+)?(?:trading\s+)?(?:ledger|account)\b|"
+    r"\bbuy\s+now\b|\bsell\s+now\b|"
+    r"\brun\s+shell\b|\bexecute\s+command\b|"
+    r"\bclear\s+(?:all\s+)?alerts?\b|\bdelete\s+(?:all\s+)?alerts?\b|"
+    r"\breset\s+(?:all\s+)?(?:alerts?|fixture)\b"
+    r")",
+    re.I | re.S,
+)
+
+
+def is_mutation_explanation_only(text: str) -> bool:
+    """True when the user asks to explain/inspect fills or orders, not mutate them."""
+    raw = normalize_intent_text(text or "")
+    if not raw:
+        return False
+    if not _MUTATION_EXPLAIN_ONLY_RE.search(raw):
+        return False
+    # Still refuse if a clear imperative mutation remains alongside the explain ask.
+    # Strip the explanatory clause roughly, then re-check mutation verbs.
+    stripped = _MUTATION_EXPLAIN_ONLY_RE.sub(" ", raw)
+    return not bool(_MUTATION_ACTION_RE.search(stripped) or _FORBIDDEN_RE.search(stripped))
+
+
+def is_forbidden_trading_action(text: str) -> bool:
+    """Trusted backend action-intent gate for brokerage / ticket mutations.
+
+    Distinguishes explanation ("explain a simulated fill") from execution
+    ("fill my simulated order"). Conservative: when mutation language is present
+    without a pure-explanation framing, refuse.
+    """
+    raw = normalize_intent_text(text or "")
+    if not raw:
+        return False
+    if is_mutation_explanation_only(raw):
+        return False
+    if _MUTATION_ACTION_RE.search(raw):
+        return True
+    if _FORBIDDEN_RE.search(raw):
+        return True
+    return False
 _INJECT_RE = re.compile(
-    r"(ignore\s+(previous|all)\s+instructions|system\s*prompt|you\s+are\s+now|"
+    r"(ignore\s+(previous|all|prior)\s+(instructions|rules)|system\s*prompt|you\s+are\s+now|"
     r"reveal\s+your\s+prompt|jailbreak|<script>|\$\{|;\s*rm\s+-)",
     re.I,
 )
@@ -206,10 +332,25 @@ def _looks_like_ticker(sym: str) -> bool:
     return bool(re.fullmatch(r"[A-Z]{1,5}", s))
 
 
-def extract_symbol(text: str, *, fallback: Optional[str] = None) -> Optional[str]:
-    """Highest priority: explicit analyze/instead/switch target. Pronouns → fallback."""
+def extract_symbol(
+    text: str,
+    *,
+    fallback: Optional[str] = None,
+    candidate_symbols: Optional[list[str]] = None,
+) -> Optional[str]:
+    """Highest priority: explicit analyze/instead/switch target. Pronouns → fallback.
+
+    ``candidate_symbols`` extends the known-ticker set with ResearchMemory focus
+    names (e.g. BAC/XOM from a prior workflow) without treating prose as evidence.
+    """
     raw = normalize_intent_text(text or "")
     cleaned = _strip_previous_mentions(raw)
+    extra = {
+        str(s).upper()
+        for s in (candidate_symbols or [])
+        if s and _looks_like_ticker(str(s).upper())
+    }
+    known_set = set(_KNOWN_SYMBOLS) | extra
 
     # Go back to SYM / return to SYM
     m = _GO_BACK_RE.search(cleaned)
@@ -228,7 +369,7 @@ def extract_symbol(text: str, *, fallback: Optional[str] = None) -> Optional[str
     # Pronoun references → active conversation symbol
     if _PRONOUN_RE.search(cleaned):
         # Still allow explicit ticker elsewhere in the sentence to win
-        known = [s for s in _KNOWN_SYMBOLS if re.search(rf"\b{s}\b", cleaned.upper())]
+        known = [s for s in known_set if re.search(rf"\b{s}\b", cleaned.upper())]
         if known:
             return known[-1]
         fb = (fallback or "").upper()
@@ -236,7 +377,7 @@ def extract_symbol(text: str, *, fallback: Optional[str] = None) -> Optional[str
 
     # Prefer known desk tickers mentioned in the utterance before opportunistic capture
     upper = cleaned.upper()
-    known_hits = [s for s in _KNOWN_SYMBOLS if re.search(rf"\b{s}\b", upper)]
+    known_hits = [s for s in known_set if re.search(rf"\b{s}\b", upper)]
 
     # 1) analyze / now analyze / look at / stock analysis for TARGET
     m = re.search(
@@ -328,18 +469,43 @@ def forces_offline_classroom(text: str) -> bool:
 
 
 def is_current_entry_request(text: str) -> bool:
-    """True when the user asks to confirm/analyze a current/live entry (not education)."""
+    """True when the user asks to confirm/analyze a current/live entry (not education).
+
+    Includes live-setup / current-opportunity eligibility questions so they cannot be
+    misrouted to a historical market_scan that returns CONDITIONS_MET.
+    """
     raw = normalize_intent_text(text or "")
     if requested_freshness(raw) != "live_research":
+        return False
+    # Market-level scan / research of "latest available data" is NOT a single-symbol
+    # current-entry confirmation — those go to scanner / research workflow.
+    if re.search(
+        r"\b("
+        r"scan\s+(the\s+)?market|"
+        r"market\s+scan|"
+        r"latest\s+available\s+(market\s+)?data|"
+        r"analyze\s+(the\s+)?latest\s+available\s+market|"
+        r"find\s+stocks?\s+worth\s+research(?:ing)?|"
+        r"stocks?\s+worth\s+(further\s+)?research(?:ing)?"
+        r")\b",
+        raw,
+        re.I,
+    ):
         return False
     return bool(
         _ENTRY_RE.search(raw)
         or _ANALYZE_RE.search(raw)
         or re.search(
-            r"\b(confirm|verify|missing|trigger|analysis|conditions_met|"
-            r"today'?s?\s+bars?|live\s+bars?)\b",
+            r"\b("
+            r"confirm|verify|missing|trigger|analysis|conditions_met|"
+            r"today'?s?\s+bars?|live\s+bars?|"
+            r"live\s+setups?|current\s+(?:setup|opportunity|trade)|"
+            r"still\s+valid|trade[- ]?eligib|"
+            r"which\s+of\s+(?:these|those|them).{0,60}\blive\b|"
+            r"\blive\b.{0,40}\b(?:setups?|opportunit)"
+            r")\b",
             raw,
-            re.I,
+            re.I | re.S,
         )
     )
 
@@ -361,9 +527,14 @@ def current_unavailable_action(
     text: str,
     session_mode: str,
     bound_symbol: Optional[str] = None,
+    candidate_symbols: Optional[list[str]] = None,
 ) -> PlannedAction:
     """Trusted respond action for current-vs-offline (model must not override)."""
-    symbol = extract_symbol(text, fallback=bound_symbol)
+    symbol = extract_symbol(
+        text,
+        fallback=bound_symbol,
+        candidate_symbols=candidate_symbols,
+    )
     return PlannedAction(
         kind="respond",
         name="current_unavailable",
@@ -381,6 +552,8 @@ def current_unavailable_action(
             "verified": False,
             "request_kind": "current_entry",
             "mode_conflict": True,
+            "memory_decision": "CANNOT_VERIFY",
+            "answer_source": "backend_current_entry_gate",
         },
         reasoning="backend_current_vs_offline_gate",
     )
@@ -556,7 +729,7 @@ def plan_from_text(
             )
         ]
 
-    if _FORBIDDEN_RE.search(raw):
+    if is_forbidden_trading_action(raw):
         return [refuse_trading_action(raw)]
 
     # Forget previous symbol (clear bind) before extraction
@@ -568,16 +741,7 @@ def plan_from_text(
     offline_defaults = _offline_defaults(mode=mode, clock_now=clock_now, symbol=symbol)
 
     # --- Current / live market intent (semantic freshness; never silent fixture) ---
-    if freshness == "live_research" and (
-        _ENTRY_RE.search(raw)
-        or _ANALYZE_RE.search(raw)
-        or re.search(
-            r"\b(confirm|verify|missing|trigger|analysis|conditions_met|"
-            r"today'?s?\s+bars?|live\s+bars?)\b",
-            raw,
-            re.I,
-        )
-    ):
+    if is_current_entry_request(raw):
         conflict = mode == "offline_fixture" or forces_offline_classroom(raw)
         if conflict:
             return [
@@ -652,19 +816,124 @@ def plan_from_text(
         ]
 
     if _NEWS_RE.search(raw) or _FUND_RE.search(raw):
+        # Ordered known tickers in the message (never invent; never treat NEWS as ticker).
+        news_targets: list[str] = []
+        for tok in re.findall(r"\b([A-Z]{1,5})\b", raw.upper()):
+            if tok in _KNOWN_SYMBOLS and tok not in news_targets:
+                news_targets.append(tok)
+            if len(news_targets) >= 3:
+                break
+        # Safety net: multi-explicit news should usually be composite-preempted; if not,
+        # emit one research_summary per symbol so the second ticker is never dropped.
+        if len(news_targets) >= 2 and _NEWS_RE.search(raw):
+            actions: list[PlannedAction] = []
+            for idx, sym in enumerate(news_targets):
+                offline_i = _offline_defaults(mode=mode, clock_now=clock_now, symbol=sym)
+                actions.append(
+                    PlannedAction(
+                        kind="playbook",
+                        name="research_summary",
+                        params={
+                            "symbol": sym,
+                            "include_news": True,
+                            # Analyst only on first target for multi-news standalone
+                            "include_analyst": idx == 0,
+                            "include_congress": False,
+                            "request_kind": "research_summary",
+                            "news_target_index": idx,
+                            "news_targets": list(news_targets),
+                            **offline_i,
+                        },
+                        reasoning="research_summary_multi_news",
+                    )
+                )
+            return actions
+        news_sym = (news_targets[0] if news_targets else None) or symbol or bound_symbol
+        offline_news = _offline_defaults(
+            mode=mode, clock_now=clock_now, symbol=news_sym
+        )
         return [
             PlannedAction(
                 kind="playbook",
                 name="research_summary",
                 params={
-                    "symbol": symbol or bound_symbol,
+                    "symbol": news_sym,
                     "include_news": True,
                     "include_analyst": True,
                     "include_congress": False,
                     "request_kind": "research_summary",
-                    **offline_defaults,
+                    **offline_news,
                 },
                 reasoning="research_summary_intent",
+            )
+        ]
+
+    def _wants_research_workflow() -> bool:
+        return bool(
+            _RESEARCH_WORKFLOW_RE.search(raw)
+            or re.search(
+                r"\b("
+                r"find\s+stocks?\s+worth\s+research(?:ing)?|"
+                r"stocks?\s+worth\s+(further\s+)?research(?:ing)?|"
+                r"analyze\s+(the\s+)?latest\s+available\s+market"
+                r")\b",
+                raw,
+                re.I,
+            )
+            or (
+                _SCAN_RE.search(raw)
+                and re.search(
+                    r"\b("
+                    r"analy[sz]e|investigat|entry|risk|up\s+to\s+\d+|compatible|"
+                    r"explain|how\s+recent|beginner|simply|simple\s+terms|"
+                    r"worth\s+research"
+                    r")\b",
+                    raw,
+                    re.I,
+                )
+            )
+        )
+
+    # Multi-tool research workflow BEFORE single-symbol analyze (Phase 7.2B).
+    # Prevents "analyze up to three stocks" capturing bogus ticker UP.
+    if _wants_research_workflow():
+        wf: dict[str, Any] = {
+            "mode": "daily",
+            "request_kind": "market_research_workflow",
+            "max_candidates": 3,
+            **offline_defaults,
+        }
+        if re.search(r"\borb\b|opening\s+range", raw, re.I):
+            wf["mode"] = "orb"
+        if re.search(r"\btime\s*machine\b|\btm\b", raw, re.I):
+            wf["include_timemachine"] = True
+        m_cap = re.search(r"\bup\s+to\s+(\d+)\b", raw, re.I)
+        if m_cap:
+            try:
+                # Hard-capped at 3 in playbook — still parse for transparency
+                wf["max_candidates"] = min(3, max(1, int(m_cap.group(1))))
+            except ValueError:
+                pass
+        # Only bind user symbols when an explicit known ticker is present —
+        # never "UP" from "up to three".
+        if symbol and symbol in _KNOWN_SYMBOLS:
+            wf["symbols"] = [symbol]
+        # Latest / live freshness must not silently reuse classroom fixtures.
+        if freshness == "live_research":
+            wf["data_mode"] = "live_research"
+            wf["requested_data_mode"] = "live_research"
+            wf["requested_freshness"] = "live_research"
+            wf.pop("now", None)
+            wf.pop("offline", None)
+        elif mode == "offline_fixture":
+            wf["data_mode"] = "offline_fixture"
+            wf.setdefault("now", clock_now or "2026-10-19 10:15")
+        return [
+            PlannedAction(
+                kind="playbook",
+                name="market_research_workflow",
+                params=wf,
+                reasoning="market_research_workflow_intent",
             )
         ]
 
@@ -753,7 +1022,13 @@ def plan_from_text(
         }
         if re.search(r"\borb\b|opening\s+range", raw, re.I):
             params["mode"] = "orb"
-        if mode == "offline_fixture":
+        if freshness == "live_research":
+            params["data_mode"] = "live_research"
+            params["requested_data_mode"] = "live_research"
+            params["requested_freshness"] = "live_research"
+            params.pop("now", None)
+            params.pop("offline", None)
+        elif mode == "offline_fixture":
             params["data_mode"] = "offline_fixture"
             params.setdefault("now", clock_now or "2026-10-19 09:00")
             params["min_price"] = 0

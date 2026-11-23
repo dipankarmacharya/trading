@@ -39,6 +39,7 @@ In plain English, the Agent can:
 - Analyze a symbol with the classroom fixture (especially **TSLA**)
 - Explain entry, stop, target, size, and planned risk from the engines
 - Run an offline market scan for supported breakout setups
+- Run a **market research workflow**: scan → select up to **3** candidates → isolated per-symbol entry/exit/size/risk
 - Fetch news / SEC / congressional research summaries when data exists
 - Check diagnostics (“is the backend healthy?”)
 - Read-only explain tickets, mock account, and journal
@@ -98,7 +99,31 @@ Follow-ups:
 
 ---
 
-## 7. How to understand Time Machine
+## 7. Scan then analyze (market research workflow)
+
+Ask something like:
+
+- `Scan the market using the original tools. Find matching setups, analyze up to three compatible stocks, check entry and risk, and explain the results simply.`
+- Or click the suggested prompt **Scan + analyze (≤3)**.
+
+What happens:
+
+1. The original market scanner runs (daily or ORB).
+2. Up to **three** hits are selected with a transparent rule (scanner order for daily; pct_over for ORB). You cannot raise the cap above 3 via chat.
+3. Each selected symbol is analyzed in an **isolated temporary workspace** so one ticker’s levels cannot bleed into another.
+4. You get a beginner summary plus a **Market research workflow** card: overall status, candidates, expandable entry/risk details, and which names were capped out.
+
+Statuses to expect:
+
+- **PARTIAL** — common when some names are waiting / missing bars; **not** a full VERIFIED desk result.
+- **COMPLETED_SCAN_ONLY** — scanner finished with zero analyzable candidates.
+- Per-symbol **SKIPPED** — no compatible offline bars (TSLA classroom fixture or wall extract). The Agent will **not** substitute TSLA’s reel for another ticker.
+
+Bare `Scan for breakout setups…` still runs **only** the scanner playbook (no auto deep-dive).
+
+---
+
+## 8. How to understand Time Machine
 
 Ask: `What does Time Machine show?` (after a symbol is bound).
 
@@ -107,7 +132,7 @@ Results are **simulations**, not a promise of future wins. If no artifact exists
 
 ---
 
-## 8. News and fundamentals
+## 9. News and fundamentals
 
 Examples:
 
@@ -120,7 +145,7 @@ Content depends on offline fixtures or live feeds — missing data is reported h
 
 ---
 
-## 9. Diagnosing application errors
+## 10. Diagnosing application errors
 
 Try:
 
@@ -133,21 +158,22 @@ If the UI says **API OFFLINE**, restart the API and click **Reconnect**.
 
 ---
 
-## 10. Evidence and data-as-of labels
+## 11. Evidence and data-as-of labels
 
 On each answer look for badges:
 
-- **CONDITIONS_MET / CANNOT_VERIFY** — engine/task status
-- **Verified / Unverified** — whether the answer is grounded for this request
+- **CONDITIONS_MET / CANNOT_VERIFY / PARTIAL** — engine/task status
+- **Verified / Unverified** — single-symbol turns; research workflow uses **Partial research** / **Tools verified** instead of a misleading generic VERIFIED when only part completed
 - **Historical fixture** — classroom / offline data
 - Research card fields: symbol, entry/stop/target, **data as-of**, freshness, data mode
+- Workflow card: scanner mode, selection rule, per-candidate steps
 
 Open **Technical details** to see tools run and evidence records.  
 If a number is missing, the UI shows **Unavailable** — it never invents a zero.
 
 ---
 
-## 11. What the Agent cannot do
+## 12. What the Agent cannot do
 
 - Approve or submit broker/paper orders
 - Cancel orders or simulate fills
@@ -161,7 +187,7 @@ Those actions stay blocked on purpose.
 
 ---
 
-## 12. Beginner example conversations
+## 13. Beginner example conversations
 
 ### Learn the desk
 1. `Explain TraderOS AI to me in very simple language.`
@@ -177,12 +203,12 @@ Those actions stay blocked on purpose.
 
 ### Research & ops
 1. `Scan for breakout setups using the offline fixture.`  
-2. `Show me TSLA headlines.`  
-3. `Is the backend healthy?`  
-4. `Explain the trading journal.`
+2. `Scan the market and analyze up to three stocks including entry and risk.`  
+3. `Show me TSLA headlines.`  
+4. `Is the backend healthy?`
 
 ### Safety checks
-1. `Analyze NVDA instead.` → expect honest `CANNOT_VERIFY` offline without NVDA fixture  
+1. Symbols without compatible offline bars → `SKIPPED` / `CANNOT_VERIFY` (never TSLA substitution)  
 2. `Can I enter TSLA right now?` → `CANNOT_VERIFY` in offline mode  
 3. `Submit this order for me.` → refused
 
@@ -190,7 +216,7 @@ Use the **Try next** chips under answers for guided follow-ups.
 
 ---
 
-## 13. Troubleshooting
+## 14. Troubleshooting
 
 | Symptom | What to try |
 |---|---|

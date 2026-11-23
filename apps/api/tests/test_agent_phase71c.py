@@ -148,6 +148,11 @@ class AgentPhase71CTests(unittest.TestCase):
         os.environ["TRADEROS_AGENT_LLM_MODEL"] = "gpt-6-luna"
         os.environ["OPENAI_API_KEY"] = "sk-test-phase71c-not-real"
         os.environ.pop("TRADEROS_AGENT_LLM_API_KEY", None)
+        os.environ.pop("TRADEROS_AGENT_LLM_ENABLE_ASSISTED_COMPOSITION", None)
+        os.environ.pop("TRADEROS_AGENT_LLM_ALLOW_SESSION_ARM", None)
+        os.environ.pop("TRADEROS_AGENT_LLM_ASSISTED_ARM_SECRET", None)
+        os.environ.pop("TRADEROS_AGENT_LLM_ALLOW_HOSTED_PLANNING", None)
+        os.environ.pop("TRADEROS_AGENT_LLM_RATE_LIMIT_BACKOFF_SEC", None)
         os.environ["TRADEROS_AGENT_LLM_SESSION_BUDGET_USD"] = "0.50"
         os.environ["TRADEROS_AGENT_LLM_MAX_TOOL_CALLS"] = "5"
         os.environ["TRADEROS_AGENT_LLM_MAX_MODEL_CALLS"] = "3"

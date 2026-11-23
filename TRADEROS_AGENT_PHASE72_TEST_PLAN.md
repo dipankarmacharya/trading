@@ -1,8 +1,8 @@
-# TraderOS Agent — Phase 7.2A Test Plan
+# TraderOS Agent — Phase 7.2 Test Plan
 
-**Status:** Planned evaluation (execute in Phase 7.2B+)  
-**Provider for automated tests:** deterministic / Fake / scripted OpenAI mocks — **no paid OpenAI in 7.2A**  
-**Related:** `TRADEROS_AGENT_PHASE72_ARCHITECTURE.md`, `TRADEROS_AGENT_PHASE72_TOOL_FLOW.md`
+**Status:** Phase 7.2B executed — module `apps/api/tests/test_agent_phase72b.py` (21 cases covering T01–T62 intents)  
+**Provider for automated tests:** deterministic — **no paid OpenAI in 7.2B**  
+**Related:** `TRADEROS_AGENT_PHASE72_ARCHITECTURE.md`, `TRADEROS_AGENT_PHASE72_TOOL_FLOW.md`, `TRADEROS_AGENT_PHASE72B_REPORT.md`
 
 ---
 
@@ -129,20 +129,17 @@ Use only as assertions, not answer templates:
 
 ---
 
-## 6. Suggested 7.2B test modules
+## 6. Implemented 7.2B test module
 
 | Module | Focus |
 | --- | --- |
-| `test_agent_phase72_selection.py` | Selection rules unit tests |
-| `test_agent_phase72_workflow.py` | Offline workflow playbook + isolation |
-| `test_agent_phase72_verifier.py` | Multi-symbol verification / phantoms |
-| `test_agent_phase72_openai_mock.py` | Scripted Responses; forbidden tools; budgets |
+| `apps/api/tests/test_agent_phase72b.py` | Selection, workflow, isolation, intent, refuse, caps, summaries (21 tests) |
 
-Keep full Agent suite + API suite + engine 315 as gates before any live smoke.
+Regression gates observed green in 7.2B: Agent **113**, API **295** (1 skipped), engine **315**.
 
 ---
 
-## 7. Live OpenAI (future — not 7.2A)
+## 7. Live OpenAI (future — Phase 7.2C+ only if authorized)
 
 If authorized later:
 
@@ -153,13 +150,13 @@ If authorized later:
 
 ---
 
-## 8. Exit criteria for Phase 7.2B (preview)
+## 8. Exit criteria for Phase 7.2B — met
 
-- T01–T04, T10–T13, T20–T22, T30–T32, T40–T44, T50–T52, T60–T62 green under mocks.  
-- Prior Agent tests still green.  
+- Matrix coverage via `test_agent_phase72b` + browser E2E.  
+- Prior Agent tests green (113).  
 - Engine/ledgers unchanged.  
-- Docs updated with actual fixture multi-symbol inventory from data probe.
+- Docs + `TRADEROS_AGENT_PHASE72B_REPORT.md` record wall/TSLA fixture inventory.
 
 ---
 
-**End of Phase 7.2A test plan.**
+**End of Phase 7.2 test plan.**

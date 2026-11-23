@@ -28,6 +28,16 @@ export function AgentMarkdown({ text }: { text: string }) {
                   </h3>
                 );
               }
+              if (trimmed.startsWith("#### ")) {
+                return (
+                  <h4
+                    key={j}
+                    className="text-sm font-semibold text-terminal-pass"
+                  >
+                    {trimmed.slice(5)}
+                  </h4>
+                );
+              }
               if (trimmed.startsWith("- ")) {
                 return (
                   <div key={j} className="flex gap-2 pl-1">

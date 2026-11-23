@@ -92,15 +92,46 @@ def playbook_market_scan(params: dict[str, Any]) -> dict[str, Any]:
         if hits
         else ResearchStatus.CONDITIONS_NOT_MET
     )
+    data_mode = params.get("data_mode")
+    if not data_mode:
+        data_mode = "offline_fixture" if offline else "live_research"
+    # Provenance from tool evidence (never upgrade delayed → current)
+    ev = result.evidence
+    freshness_raw = getattr(ev, "freshness_class", None)
+    if hasattr(freshness_raw, "value"):
+        freshness_raw = freshness_raw.value
+    freshness_class = str(freshness_raw or "").lower()
+    source_type = getattr(ev, "source_type", None)
+    if hasattr(source_type, "value"):
+        source_type = source_type.value
+    source_type_s = str(source_type or "").lower()
+    if data_mode == "offline_fixture" or "fixture" in freshness_class:
+        data_freshness_label = "HISTORICAL"
+        scan_source = "daily_spark_fixture" if mode == "daily" and offline else "fixture"
+    elif "delay" in freshness_class or "delay" in source_type_s or "yahoo" in source_type_s:
+        data_freshness_label = "DELAYED"
+        scan_source = str((scan or {}).get("source") or "yahoo_delayed")
+    elif freshness_class in {"current", "realtime", "real_time", "live"}:
+        data_freshness_label = "CURRENT"
+        scan_source = str((scan or {}).get("source") or "scanner")
+    else:
+        data_freshness_label = "DELAYED" if data_mode == "live_research" else "HISTORICAL"
+        scan_source = str((scan or {}).get("source") or ("scanner" if data_mode == "live_research" else "fixture"))
     return {
         "playbook": "market_scan",
         "status": status.value,
         "mode": mode,
+        "data_mode": data_mode,
+        "requested_data_mode": params.get("requested_data_mode") or data_mode,
         "hit_count": len(hits) if isinstance(hits, list) else 0,
         "hits": hits if isinstance(hits, list) else [],
         "partial": bool((result.data or {}).get("partial")),
         "zero_matches": bool((result.data or {}).get("zero_matches")),
         "data_as_of": result.evidence.data_as_of,
+        "freshness_class": freshness_class or None,
+        "data_freshness_label": data_freshness_label,
+        "scan_source": scan_source,
+        "source_type": source_type_s or None,
         "warnings": result.evidence.warnings,
         "errors": result.evidence.errors,
         "evidence": _ev_list([result]),
@@ -467,20 +498,29 @@ def playbook_research_summary(params: dict[str, Any]) -> dict[str, Any]:
             "evidence_id": r.evidence.evidence_id,
         }
 
+    any_ok = any(r.ok for r in results)
     any_error = any(not r.ok for r in results)
+    # Request completeness: every requested sub-leg must succeed. A transport-level
+    # playbook invoke is not enough for CONDITIONS_MET / verified eligibility.
+    if not results:
+        status = ResearchStatus.CANNOT_VERIFY.value
+    elif any_error and not any_ok:
+        status = ResearchStatus.TOOL_ERROR.value
+    elif any_error and any_ok:
+        status = ResearchStatus.PARTIAL.value
+    else:
+        status = ResearchStatus.CONDITIONS_MET.value
     return {
         "playbook": "research_summary",
-        "status": (
-            ResearchStatus.TOOL_ERROR.value
-            if any_error and not sections
-            else ResearchStatus.CONDITIONS_MET.value
-            if results
-            else ResearchStatus.CANNOT_VERIFY.value
-        ),
+        "status": status,
         "symbol": symbol,
         "sections": sections,
+        "section_ok": {k: bool(v.get("ok")) for k, v in sections.items()},
+        "request_complete": bool(results) and not any_error,
         "evidence": _ev_list(results),
         "note": "Research context only — never treated as automatic trade signals.",
+        # Desk verification: partial / failed sub-legs are never "verified complete".
+        "force_unverified": bool(any_error or not results),
     }
 
 
@@ -539,12 +579,20 @@ def playbook_account_ticket_explain(params: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def playbook_market_research_workflow(params: dict[str, Any]) -> dict[str, Any]:
+    """F. Scan → select ≤3 → isolated per-symbol analysis (Phase 7.2B)."""
+    from .research_workflow import playbook_market_research_workflow as _impl
+
+    return _impl(params)
+
+
 PLAYBOOKS = {
     "market_scan": playbook_market_scan,
     "stock_analysis": playbook_stock_analysis,
     "research_summary": playbook_research_summary,
     "diagnostics": playbook_diagnostics,
     "account_ticket_explain": playbook_account_ticket_explain,
+    "market_research_workflow": playbook_market_research_workflow,
 }
 
 

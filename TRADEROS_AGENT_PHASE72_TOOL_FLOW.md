@@ -1,7 +1,7 @@
-# TraderOS Agent — Phase 7.2A Tool Flow
+# TraderOS Agent — Phase 7.2 Tool Flow
 
-**Status:** Design only  
-**Related:** `TRADEROS_AGENT_PHASE72_ARCHITECTURE.md`, `TRADEROS_AGENT_PHASE72_TEST_PLAN.md`
+**Status:** Implemented in 7.2B (`research_workflow.py` / `research_isolation.py`)  
+**Related:** `TRADEROS_AGENT_PHASE72_ARCHITECTURE.md`, `TRADEROS_AGENT_PHASE72_TEST_PLAN.md`, `TRADEROS_AGENT_PHASE72B_REPORT.md`
 
 ---
 
