@@ -420,6 +420,9 @@ class EngineIntegrityStep5Tests(unittest.TestCase):
             rel = p.relative_to(root).as_posix()
             if rel.startswith(".git"):
                 continue
+            # Python bytecode caches appear whenever the engine tests run; not engine content.
+            if "__pycache__" in rel.split("/") or rel.endswith(".pyc"):
+                continue
             data = p.read_bytes()
             h.update(rel.encode())
             h.update(b"\0")

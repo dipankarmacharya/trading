@@ -299,7 +299,9 @@ class AnalystApiTests(unittest.TestCase):
         # Uses live path unless we only hit research; GET /{symbol} has no offline —
         # so exercise via research alias only when SEC unavailable. Use POST instead
         # and ensure route exists for OpenAPI.
-        routes = {r.path for r in self.main_mod.app.routes}
+        # Read paths from the OpenAPI schema: works across FastAPI versions
+        # (newer FastAPI nests included routers, which have no .path).
+        routes = set(self.client.get("/openapi.json").json()["paths"])
         self.assertIn("/api/analyst/{symbol}", routes)
         self.assertIn("/api/analyst/research", routes)
         self.assertIn("/api/analyst/latest", routes)
