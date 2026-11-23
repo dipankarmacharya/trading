@@ -75,8 +75,8 @@ export function ScannerResultsTable({
   if (hits.length === 0) {
     return (
       <EmptyState
-        title="No rows in the current scan result"
-        detail="If this followed a completed zero-hit scan, that outcome is intentional — older watchlist matches are not shown as current."
+        title="No stocks to show yet"
+        detail="Press “Find stocks” above to run a scan. If a scan just finished with no matches, that's a normal result — no stock fit the patterns this time."
       />
     );
   }

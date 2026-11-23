@@ -526,8 +526,8 @@ export function AnalystWorkbench({
     <div className={embedded ? "space-y-3" : "space-y-5"}>
       {chrome ? (
         <PageHeader
-          title="Company Analyst"
-          subtitle="SEC XBRL company facts via original trader-analyst/facts.py — margins, YoY, and TTM labeled as engine-derived. No ratings, fair values, or trade recommendations."
+          title="Company Reports"
+          subtitle="What changed in a company's latest earnings report — sales, profit and margins — straight from official SEC filings. No ratings or price targets."
           badges={
             <>
               <StatusBadge tone="pass">Phase 4.2</StatusBadge>
@@ -642,14 +642,14 @@ export function AnalystWorkbench({
       {busy && !result ? (
         <EmptyState
           title="Loading company facts…"
-          detail="Running original facts.py — please wait."
+          detail="Reading the company's official filings — this can take a few seconds."
         />
       ) : null}
 
       {!busy && !error && !analyst ? (
         <EmptyState
           title="No research yet"
-          detail="Enter a symbol and run Company Research. Results stay bound to that ticker until you change it."
+          detail="Type a stock's ticker (e.g. AAPL) and run the research to see what changed in its latest earnings."
         />
       ) : null}
 

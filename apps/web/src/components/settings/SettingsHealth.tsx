@@ -37,8 +37,8 @@ export function SettingsHealth() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Settings & System Health"
-        subtitle="Read-only posture from the local FastAPI service. No brokerage keys are shown or accepted here."
+        title="Settings"
+        subtitle="How TraderOS is set up on this computer. Practice mode is always on — no brokerage keys are used here."
         badges={<StatusBadge tone="pass">Live</StatusBadge>}
         meta={
           <button

@@ -336,8 +336,8 @@ export function BrokerWorkbench({
     <div className="space-y-4">
       {!embedded ? (
         <PageHeader
-          title="Paper Broker"
-          subtitle="SIMULATED mock execution (Phase 5.3–5.4). Historical and live ledgers stay separate. Real broker submit stays disabled."
+          title="Paper Account"
+          subtitle="Your pretend cash, open positions and completed practice orders. No real broker is connected."
         />
       ) : null}
 

@@ -1,13 +1,13 @@
 export function BeginnerGuide({
-  title = "What this screen means",
+  title = "How this works",
   children,
 }: {
   title?: string;
   children: React.ReactNode;
 }) {
   return (
-    <aside className="rounded border border-terminal-border bg-terminal-panel/50 px-4 py-3">
-      <h2 className="font-mono text-[10px] uppercase tracking-[0.18em] text-terminal-muted">
+    <aside className="rounded-xl border border-accent/20 bg-accent/[0.05] px-5 py-4">
+      <h2 className="text-sm font-semibold text-accent">
         {title}
       </h2>
       <div className="mt-2 space-y-2 text-sm leading-relaxed text-terminal-muted [&_strong]:text-terminal-text">

@@ -111,16 +111,16 @@ export function AgentSessionBar({
           </select>
         </label>
         <label className="flex items-center gap-1.5 font-mono text-[10px] text-terminal-muted">
-          Mode
+          Data
           <select
-            className="field max-w-[11rem]"
+            className="field max-w-[15rem]"
             value={mode}
             disabled={busy}
             aria-label="Data mode"
             onChange={(e) => onModeChange(e.target.value as AgentDataMode)}
           >
-            <option value="offline_fixture">Offline classroom</option>
-            <option value="live_research">Live research</option>
+            <option value="offline_fixture">Classroom (example data)</option>
+            <option value="live_research">Today&apos;s market (live)</option>
           </select>
         </label>
         <button

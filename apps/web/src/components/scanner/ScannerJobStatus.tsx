@@ -23,7 +23,7 @@ export function ScannerJobStatus({
   if (!job) {
     return (
       <div className="rounded border border-dashed border-terminal-border px-3 py-2 font-mono text-xs text-terminal-muted">
-        No active scanner job
+        No scan running
       </div>
     );
   }

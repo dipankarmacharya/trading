@@ -418,8 +418,8 @@ export function NewsWorkbench({
     <div className={embedded ? "space-y-3" : "space-y-5"}>
       {chrome ? (
         <PageHeader
-          title="News & Catalysts"
-          subtitle="Yahoo Finance headlines and SEC filings from the original trader-news tool — not a trading signal."
+          title="News"
+          subtitle="Recent headlines and official company filings for a stock. News helps explain moves — it is not a buy or sell signal."
           badges={<StatusBadge tone="pass">Live</StatusBadge>}
         />
       ) : null}
@@ -604,7 +604,7 @@ export function NewsWorkbench({
           {news.empty ? (
             <EmptyState
               title="No news in this window"
-              detail="The original tool returned zero items for this symbol and time window (or everything was already seen). This is empty research — not a network failure."
+              detail="No new headlines or filings for this stock in this time window. That's normal — quiet stocks often have no news."
             />
           ) : (
             <>
@@ -676,7 +676,7 @@ export function NewsWorkbench({
       ) : !busy && !error ? (
         <EmptyState
           title={embedded ? "News not run yet" : "Run news research"}
-          detail="Choose a symbol and run the original news tool. Results stay bound to that ticker."
+          detail="Pick a stock and press the button to see its recent headlines and company filings."
         />
       ) : null}
     </div>

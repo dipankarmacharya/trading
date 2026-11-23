@@ -493,8 +493,8 @@ export function AgentWorkbench() {
   return (
     <div className="flex min-h-[calc(100vh-5.5rem)] flex-col gap-4">
       <PageHeader
-        title="AI Research Agent"
-        subtitle="Ask plain-English research questions. Tools run on the backend; numbers come from the original engines — never invented in the browser."
+        title="Ask the Assistant"
+        subtitle="Ask anything in plain English — like “Analyze TSLA and explain it simply”. It runs the real tools and only reports numbers they return."
         badges={
           <>
             <StatusBadge tone="pass">Phase 6.5</StatusBadge>

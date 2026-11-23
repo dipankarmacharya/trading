@@ -972,21 +972,21 @@ export function AnalyzeWorkbench({
         title={
           focus === "entry"
             ? symbol
-              ? `Signals · ${symbol}`
-              : "Signals · Entry"
+              ? `Entry Signals · ${symbol}`
+              : "Entry Signals"
             : focus === "exit"
               ? symbol
-                ? `Trade Planner · ${symbol}`
-                : "Trade Planner"
+                ? `Exit Planner · ${symbol}`
+                : "Exit Planner"
               : focus === "budget" || focus === "risk"
                 ? symbol
-                  ? `Risk & Sizing · ${symbol}`
-                  : "Risk & Sizing"
+                  ? `Risk & Size · ${symbol}`
+                  : "Risk & Size"
                 : symbol
-                  ? `Stock Analysis · ${symbol}`
-                  : "Stock Analysis"
+                  ? `Plan a Trade · ${symbol}`
+                  : "Plan a Trade"
         }
-        subtitle="Unified research workspace — scanner → news → company analyst → entry → chart → plan → size → risk → Time Machine. News and fundamentals never auto-change technical signals."
+        subtitle="Step 2 · Pick one stock and get its plan: where to buy (entry), where to cut a loss (stop-loss), where to take profit (target), and how many shares fit your budget."
         badges={
           <>
             <StatusBadge tone="pass">Phase 4.1</StatusBadge>

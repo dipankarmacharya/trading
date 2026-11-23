@@ -228,7 +228,7 @@ export function ScannerWorkbench() {
       if (!watchlist && !currentScan) {
         return {
           kind: "no_scan",
-          message: "No previous scan available in the workspace yet.",
+          message: "You haven't run a scan yet.",
           asOf: historyAsOf,
         };
       }
@@ -331,8 +331,8 @@ export function ScannerWorkbench() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Market Scanner"
-        subtitle="Original trader-scanner setups via FastAPI. A hit is a chart rule match — not a buy list."
+        title="Find Stocks"
+        subtitle="Step 1 · Check thousands of stocks for chart patterns. A match means “worth a closer look” — it is not a buy list."
         badges={
           <>
             <StatusBadge tone="pass">Live</StatusBadge>
@@ -406,13 +406,14 @@ export function ScannerWorkbench() {
 
       <BeginnerGuide>
         <p>
-          <strong>Daily</strong> scans closing patterns before the open.{" "}
-          <strong>ORB</strong> looks for the first 5-minute close above the opening-range
-          high. Both call the unchanged day-trader-skill scanner.
+          <strong>Daily scan</strong> looks at yesterday&apos;s closing prices — run it before the
+          market opens. <strong>Opening range breakout</strong> watches the first minutes after
+          9:30am for a stock breaking above its early high — run it after the open.
         </p>
         <p>
-          Frontend search/sort/filter only changes what you see — not the engine output.
-          Dollar volume is <strong>derived</strong> as price × volume for ranking readability.
+          Click any stock in the results to see why it matched. Then go to{" "}
+          <strong>Plan a Trade</strong> (step 2) to work out an entry, stop-loss and target for it.
+          Sorting or filtering the list only changes what you see — the scanner&apos;s results stay the same.
         </p>
       </BeginnerGuide>
     </div>

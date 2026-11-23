@@ -37,21 +37,21 @@ export function statusTone(
 export function freshnessLabel(freshness: string | null | undefined): string {
   switch (freshness) {
     case "historical_fixture":
-      return "Historical fixture";
+      return "Saved example (not today)";
     case "live":
-      return "Live";
+      return "Today, live";
     case "delayed":
-      return "Delayed";
+      return "Today, a few minutes delayed";
     case "stale_artifact":
-      return "Stale artifact";
+      return "Old result — may be out of date";
     default:
       return freshness || "Unknown";
   }
 }
 
 export function modeLabel(mode: string | null | undefined): string {
-  if (mode === "offline_fixture") return "Historical / classroom fixture";
-  if (mode === "live_research") return "Live research";
+  if (mode === "offline_fixture") return "Classroom data";
+  if (mode === "live_research") return "Today's market";
   return mode || "Unknown";
 }
 

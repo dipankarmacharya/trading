@@ -26,8 +26,7 @@ export function ScannerDetailPanel({
   if (!hit) {
     return (
       <aside className="rounded border border-dashed border-terminal-border bg-terminal-panel/30 p-4 text-sm text-terminal-muted">
-        Select a row to inspect why the original scanner flagged it. No invented entries,
-        stops, or probabilities.
+        Click a stock in the list to see why it matched a pattern.
       </aside>
     );
   }

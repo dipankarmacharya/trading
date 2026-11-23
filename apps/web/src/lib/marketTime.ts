@@ -126,35 +126,35 @@ export function sessionPhase(now: Date = new Date()): {
   if (weekday === 0 || weekday === 6) {
     return {
       phase: "weekend",
-      title: "Weekend (ET)",
-      hint: `${label} ET · Cash market closed. Offline fixture replay still works.`,
+      title: "Weekend — market closed",
+      hint: `${label} New York time · Practice with classroom data any time.`,
     };
   }
   if (minutes >= 9 * 60 + 30 && minutes < 16 * 60) {
     return {
       phase: "regular",
-      title: "Regular session (ET)",
-      hint: `${label} ET · In-session volume is partial; ORB needs bars after the opening range.`,
+      title: "Market open",
+      hint: `${label} New York time · Prices are moving now. Today's volume is still building.`,
     };
   }
   if (minutes >= 4 * 60 && minutes < 9 * 60 + 30) {
     return {
       phase: "pre_market",
-      title: "Pre-market (ET)",
-      hint: `${label} ET · Daily setups are typically run before the open.`,
+      title: "Before the market opens",
+      hint: `${label} New York time · A good time for a daily scan (the market opens at 9:30).`,
     };
   }
   if (minutes >= 16 * 60 && minutes < 20 * 60) {
     return {
       phase: "after_hours",
-      title: "After hours (ET)",
-      hint: `${label} ET · Daily bars are complete after the cash close.`,
+      title: "Market closed for the day",
+      hint: `${label} New York time · Today's prices are final — a good time to review.`,
     };
   }
   return {
     phase: "closed_overnight",
-    title: "Overnight (ET)",
-    hint: `${label} ET · Cash session closed.`,
+    title: "Market closed (overnight)",
+    hint: `${label} New York time · Practice with classroom data any time.`,
   };
 }
 

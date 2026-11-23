@@ -149,7 +149,7 @@ export function ChartWorkbench({ initialSymbol }: { initialSymbol?: string }) {
     <div className="space-y-4">
       <PageHeader
         title={symbol ? `${symbol} chart` : "Charts"}
-        subtitle="Read-only OHLCV from Yahoo v8 (same family as trader-entry). Overlays come only from workspace entry/plan — never invented."
+        subtitle="Price chart for a stock. If you've planned a trade, your entry, stop-loss and target are drawn on it."
         badges={
           <>
             <StatusBadge tone="pass">Phase 3.1</StatusBadge>

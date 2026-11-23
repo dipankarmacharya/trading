@@ -199,8 +199,8 @@ export function AlertsWorkbench({
     <div className={embedded ? "space-y-3" : "space-y-5"}>
       {chrome ? (
         <PageHeader
-          title="Alerts & Monitoring"
-          subtitle="Price and clock rules via original trader-alerts/alerts.py. Manual Check Alerts only — no background monitor, no push notifications, no auto-trading."
+          title="Price Alerts"
+          subtitle="Set a price or time to watch for, then press Check alerts to see if anything was hit. Nothing runs in the background and nothing trades automatically."
           badges={
             <>
               <StatusBadge tone="pass">Phase 4.3</StatusBadge>
@@ -436,8 +436,8 @@ export function AlertsWorkbench({
         </div>
         {!rules.length ? (
           <EmptyState
-            title="No alert rules"
-            detail="Create a rule or add from plan.json, then run Check Alerts. Engine has no delete — reset re-arms a rule that already rang."
+            title="No price alerts yet"
+            detail="Add an alert for a price you want to watch (or copy the levels from your trade plan), then press Check alerts."
           />
         ) : (
           <div className="overflow-x-auto">

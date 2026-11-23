@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import { friendlyStatus } from "@/lib/friendlyStatus";
+
 import {
   parseInlineMarkdown,
   splitMarkdownParagraphs,
@@ -170,6 +172,17 @@ function Inline({
     return <strong className="font-semibold text-terminal-text">{seg.value}</strong>;
   }
   if (seg.type === "code") {
+    const friendly = friendlyStatus(seg.value);
+    if (friendly) {
+      return (
+        <span
+          title={`${friendly.meaning} (${seg.value})`}
+          className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[13px] font-medium text-terminal-text"
+        >
+          {friendly.label}
+        </span>
+      );
+    }
     return (
       <code className="rounded bg-black/40 px-1 py-0.5 font-mono text-[11px] text-terminal-pass">
         {seg.value}

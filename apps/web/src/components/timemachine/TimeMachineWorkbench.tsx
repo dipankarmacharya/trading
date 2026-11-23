@@ -196,7 +196,7 @@ export function TimeMachineWorkbench({ initialSymbol }: { initialSymbol?: string
     <div className="space-y-4">
       <PageHeader
         title="Time Machine"
-        subtitle="Original trader-timemachine: Monte Carlo path replays and historical rule firings — kept separate. Simulation ≠ prediction."
+        subtitle="See how a trade could have played out: thousands of replays using the stock's own recent moves, plus every past time the same setup appeared. A practice tool — not a prediction."
         badges={
           <>
             <StatusBadge tone="pass">Phase 3.3</StatusBadge>

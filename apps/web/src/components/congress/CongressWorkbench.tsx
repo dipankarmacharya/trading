@@ -240,8 +240,8 @@ export function CongressWorkbench({
     <div className={embedded ? "space-y-3" : "space-y-5"}>
       {chrome ? (
         <PageHeader
-          title="Congressional Disclosures"
-          subtitle="House Clerk Periodic Transaction Reports via original trader-pelosi/ptr.py. Delayed public filings — ranges only, not trade signals. Senate EFD is manual."
+          title="Congress Trades"
+          subtitle="Stock trades that US House members have publicly reported. Reports arrive weeks late and show dollar ranges only — interesting, but not a trading signal."
           badges={
             <>
               <StatusBadge tone="pass">Phase 4.4</StatusBadge>
@@ -455,8 +455,8 @@ export function CongressWorkbench({
 
       {!bound && !error ? (
         <EmptyState
-          title="No congressional research yet"
-          detail="Run Research index (offline fixture recommended) or Parse offline PTR text. Results are never fabricated."
+          title="No congress trades loaded yet"
+          detail="Load the latest reports (the classroom option works any time) to see which stocks politicians have reported trading."
         />
       ) : null}
 

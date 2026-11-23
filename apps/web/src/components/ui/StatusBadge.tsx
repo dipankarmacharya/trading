@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { friendlyStatus, isDeveloperBadge } from "@/lib/friendlyStatus";
 
 type Tone = "pass" | "wait" | "block" | "muted" | "neutral";
 
@@ -10,6 +11,10 @@ const TONE: Record<Tone, string> = {
   neutral: "border-terminal-border text-terminal-text bg-terminal-panel",
 };
 
+/**
+ * Small status pill. Engine/agent codes passed as plain text (e.g. CONDITIONS_MET)
+ * are shown in plain English; the original code stays in the tooltip.
+ */
 export function StatusBadge({
   tone = "neutral",
   children,
@@ -19,12 +24,22 @@ export function StatusBadge({
   children: ReactNode;
   title?: string;
 }) {
+  let content = children;
+  let tooltip = title;
+  if (typeof children === "string") {
+    if (isDeveloperBadge(children)) return null;
+    const friendly = friendlyStatus(children);
+    if (friendly) {
+      content = friendly.label;
+      tooltip = [title, friendly.meaning, `(${children})`].filter(Boolean).join("\n");
+    }
+  }
   return (
     <span
-      title={title}
+      title={tooltip}
       className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tracking-wide ${TONE[tone]}`}
     >
-      {children}
+      {content}
     </span>
   );
 }

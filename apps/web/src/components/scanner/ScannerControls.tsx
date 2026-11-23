@@ -1,8 +1,18 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { InfoTip } from "@/components/ui/InfoTip";
 import { SymbolMultiPicker } from "@/components/ui/SymbolPicker";
+import type { GlossaryKey } from "@/lib/glossary";
 import { DAILY_SETUP_KEYS, setupLabel } from "@/lib/scanner/setupRules";
+
+const SETUP_TERM: Record<string, GlossaryKey> = {
+  breakout_20d: "breakout20d",
+  bull_flag: "bullFlag",
+  reclaim_ma20: "reclaimMa20",
+  oversold: "oversold",
+  oversold_bounce: "oversoldBounce",
+};
 
 export type ScannerTab = "daily" | "orb";
 
@@ -39,42 +49,46 @@ export function ScannerControls({
   sessionHint: string;
 }) {
   return (
-    <section className="space-y-3 rounded border border-terminal-border bg-terminal-panel/40 p-3 sm:p-4">
+    <section className="space-y-4 rounded-xl border border-terminal-border bg-terminal-panel/60 p-4 sm:p-5">
       <div className="flex flex-wrap items-center gap-2">
-        <TabButton active={tab === "daily"} onClick={() => onTab("daily")} disabled={busy}>
-          Daily Scan
-        </TabButton>
-        <TabButton active={tab === "orb"} onClick={() => onTab("orb")} disabled={busy}>
-          Opening Range Breakout
-        </TabButton>
+        <span className="inline-flex items-center">
+          <TabButton active={tab === "daily"} onClick={() => onTab("daily")} disabled={busy}>
+            Daily scan
+          </TabButton>
+          <InfoTip term="dailyScan" label="What is a daily scan?" align="start" />
+        </span>
+        <span className="inline-flex items-center">
+          <TabButton active={tab === "orb"} onClick={() => onTab("orb")} disabled={busy}>
+            Opening range breakout
+          </TabButton>
+          <InfoTip term="orb" label="What is an opening range breakout?" align="start" />
+        </span>
         <div className="ml-auto text-right">
-          <div className="font-mono text-[10px] uppercase tracking-wider text-terminal-muted">
-            {sessionTitle}
-          </div>
-          <div className="max-w-sm text-[11px] text-terminal-muted">{sessionHint}</div>
+          <div className="text-xs font-medium text-terminal-text">{sessionTitle}</div>
+          <div className="max-w-sm text-xs text-terminal-muted">{sessionHint}</div>
         </div>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Field label="Tickers (optional)">
+        <Field label="Only these stocks (optional)" term="tickers">
           <SymbolMultiPicker
             value={values.symbols}
             onChange={(symbols) => onChange({ symbols })}
             disabled={busy}
           />
         </Field>
-        <Field label="Scan limit">
+        <Field label="How many stocks to check" term="scanLimit">
           <input
             type="number"
             min={1}
             value={values.limit}
             onChange={(e) => onChange({ limit: e.target.value })}
             disabled={busy}
-            placeholder="no limit"
+            placeholder="All stocks"
             className="field"
           />
         </Field>
-        <Field label="Min price">
+        <Field label="Lowest share price ($)" term="minPrice">
           <input
             type="number"
             min={0}
@@ -85,7 +99,7 @@ export function ScannerControls({
             className="field"
           />
         </Field>
-        <Field label="Min volume">
+        <Field label="Lowest daily shares traded" term="minVolume">
           <input
             type="number"
             min={0}
@@ -99,7 +113,7 @@ export function ScannerControls({
 
       {tab === "orb" ? (
         <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="OR minutes">
+          <Field label="Opening range length (minutes)" tip="How many minutes at the start of the day count as the “opening range”.">
             <input
               type="number"
               min={5}
@@ -110,7 +124,7 @@ export function ScannerControls({
               className="field"
             />
           </Field>
-          <Field label="Max confirm (0=all)">
+          <Field label="Max stocks to confirm (0 = all)" tip="How many matches to double-check with minute-by-minute data. Fewer is faster.">
             <input
               type="number"
               min={0}
@@ -120,7 +134,7 @@ export function ScannerControls({
               className="field"
             />
           </Field>
-          <Field label="Cut clock --at HH:MM (optional)">
+          <Field label="Pretend the time is (optional)" tip="Run the scan as if it were this New York time, e.g. 10:15. Leave empty for now.">
             <input
               value={values.at}
               onChange={(e) => onChange({ at: e.target.value })}
@@ -131,20 +145,31 @@ export function ScannerControls({
           </Field>
         </div>
       ) : (
-        <p className="font-mono text-[10px] text-terminal-muted">
-          Daily setups:{" "}
-          {DAILY_SETUP_KEYS.map((k) => setupLabel(k)).join(" · ")}
-        </p>
+        <div className="text-sm text-terminal-muted">
+          <span className="font-medium text-terminal-text">Patterns it looks for:</span>{" "}
+          {DAILY_SETUP_KEYS.map((k, i) => (
+            <span key={k} className="whitespace-nowrap">
+              {setupLabel(k)}
+              <InfoTip term={SETUP_TERM[k]} label={`What is ${setupLabel(k)}?`} />
+              {i < DAILY_SETUP_KEYS.length - 1 ? <span className="mx-2 text-terminal-border">·</span> : null}
+            </span>
+          ))}
+        </div>
       )}
 
-      <label className="flex items-center gap-2 text-xs text-terminal-muted">
+      <label className="flex items-start gap-2.5 rounded-lg bg-white/[0.03] px-3 py-2.5 text-sm text-terminal-muted">
         <input
           type="checkbox"
           checked={values.offlineDemo}
           onChange={(e) => onChange({ offlineDemo: e.target.checked })}
           disabled={busy}
+          className="mt-1"
         />
-        Replay offline fixture (deterministic Oct 19 2026 reel data — not live quotes)
+        <span>
+          <span className="font-medium text-terminal-text">Use classroom data</span> — practice with
+          saved example data (Oct 2026). Works any time, even when the market is closed.
+          <InfoTip term="classroom" label="What is classroom data?" />
+        </span>
       </label>
 
       <div className="flex flex-wrap gap-2">
@@ -152,17 +177,18 @@ export function ScannerControls({
           type="button"
           onClick={onRun}
           disabled={busy}
-          className="rounded border border-terminal-pass/40 bg-terminal-pass/10 px-3 py-1.5 font-mono text-xs uppercase tracking-wider text-terminal-pass hover:bg-terminal-pass/20 disabled:opacity-40"
+          className="btn-primary"
         >
-          {busy ? "Scan running…" : "Run scan"}
+          {busy ? "Scanning…" : "Find stocks"}
         </button>
         <button
           type="button"
           onClick={onUniverse}
           disabled={busy}
-          className="rounded border border-terminal-border px-3 py-1.5 font-mono text-xs uppercase tracking-wider text-terminal-text hover:border-terminal-pass/40 disabled:opacity-40"
+          className="btn-secondary"
+          title="Download the latest list of US stocks the scanner checks. Only needed occasionally."
         >
-          Refresh stock universe
+          Update stock list
         </button>
       </div>
     </section>
@@ -185,9 +211,9 @@ function TabButton({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={`rounded border px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.14em] ${
+      className={`inline-flex items-center rounded-full border px-4 py-1.5 text-sm font-medium ${
         active
-          ? "border-terminal-pass/50 bg-terminal-pass/10 text-terminal-pass"
+          ? "border-accent/60 bg-accent/15 text-terminal-text"
           : "border-terminal-border text-terminal-muted hover:text-terminal-text"
       } disabled:opacity-40`}
     >
@@ -196,11 +222,22 @@ function TabButton({
   );
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+function Field({
+  label,
+  term,
+  tip,
+  children,
+}: {
+  label: string;
+  term?: GlossaryKey;
+  tip?: string;
+  children: ReactNode;
+}) {
   return (
-    <label className="block space-y-1">
-      <span className="font-mono text-[10px] uppercase tracking-wider text-terminal-muted">
+    <label className="block space-y-1.5">
+      <span className="flex items-center text-xs font-medium text-terminal-muted">
         {label}
+        {term || tip ? <InfoTip term={term} text={tip} label={`About: ${label}`} align="start" /> : null}
       </span>
       {children}
     </label>

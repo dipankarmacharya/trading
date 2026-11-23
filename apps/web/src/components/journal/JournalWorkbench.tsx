@@ -117,8 +117,8 @@ export function JournalWorkbench() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Trading Journal"
-        subtitle="Saved SIMULATED mock executions only — no invented win rates. Historical and live mock journals are separate files."
+        title="My Results"
+        subtitle="Every practice trade you've completed, and whether it made or lost (pretend) money."
       />
       <div className="flex flex-wrap gap-3 items-center">
         <label className="flex items-center gap-2 text-xs text-terminal-wait">
@@ -150,12 +150,13 @@ export function JournalWorkbench() {
         </p>
       ) : rows.length === 0 ? (
         <EmptyState
-          title="No journal rows"
+          title="No finished practice trades yet"
           detail={
             historical
-              ? "No HISTORICAL SIMULATION fills yet. Submit from /broker with historical mode enabled (use a disposable copy for experiments)."
-              : "Submit a SIMULATED mock order from /broker first (live mock ledger)."
+              ? "Practice trades made with classroom data will show up here once they're completed in Paper Account."
+              : "Once you approve a practice trade and it's completed in Paper Account, it shows up here with its result."
           }
+          action={{ href: "/tickets", label: "Go to Practice Trades" }}
         />
       ) : (
         <div className="overflow-x-auto rounded border border-terminal-border/80">

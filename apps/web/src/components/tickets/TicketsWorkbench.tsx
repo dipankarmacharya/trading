@@ -182,8 +182,8 @@ export function TicketsWorkbench({
     <div className={embedded ? "space-y-3" : "space-y-5"}>
       {chrome ? (
         <PageHeader
-          title="Paper Tickets"
-          subtitle="Order tickets via original trader-broker/ticket.py. Typed yes/no is recorded in workspace ticket state. SIMULATED mock fills run from /broker — real brokerage submit stays disabled."
+          title="Practice Trades"
+          subtitle="Step 3 · Review a planned trade and say yes or no. Approved trades are practiced with pretend money — nothing real is ever bought or sold."
           badges={
             <>
               <StatusBadge tone="pass">Phase 5.5</StatusBadge>
@@ -194,16 +194,28 @@ export function TicketsWorkbench({
       ) : null}
 
       {chrome ? (
-        <BeginnerGuide title="Paper ticket workflow">
+        <BeginnerGuide title="How practice trades work">
+          <ol className="list-decimal space-y-1 pl-5">
+            <li>
+              <strong>Plan a trade</strong> first (step 2) — that creates the trade to review here.
+            </li>
+            <li>
+              Press <strong>Preview tickets</strong> to see it. A <em>ticket</em> is the trade
+              written down, waiting for your decision.
+            </li>
+            <li>
+              Type <strong>yes</strong> to approve or <strong>no</strong> to decline. Approving
+              only records your decision.
+            </li>
+            <li>
+              To practice the trade with pretend money, open <strong>Paper Account</strong> (in
+              Advanced tools). Nothing is ever sent to a real broker.
+            </li>
+          </ol>
           <p>
-            Sequence: Stock Analysis → Entry → Exit → Size → Risk →{" "}
-            <strong className="text-terminal-text">Preview ticket</strong> → typed yes → recorded in{" "}
-            <code className="text-terminal-text">trader/state/broker.json</code> (or the isolated
-            historical_simulation ledger when the clock is pinned). Then open{" "}
-            <strong className="text-terminal-text">/broker</strong> for optional SIMULATED mock
-            preview + fill. Real Alpaca / live brokerage submission remains blocked (HTTP 403).
+            “Within your limits” means the trade fits your risk rules — it does <strong>not</strong>{" "}
+            mean it&apos;s a good trade.
           </p>
-          <p>{explainTicketIndependence()}</p>
         </BeginnerGuide>
       ) : (
         <div className="rounded border border-terminal-border/80 bg-[#0a0d11]/50 px-3 py-2 text-xs text-terminal-muted">
@@ -215,31 +227,33 @@ export function TicketsWorkbench({
         </div>
       )}
 
-      <section className="rounded border border-terminal-border bg-terminal-panel/30 px-3 py-3 space-y-3">
-        <div className="flex flex-wrap items-end gap-2">
-          <label className="flex flex-col gap-1 text-xs text-terminal-muted">
-            Symbol filter
+      <section className="space-y-3 rounded-xl border border-terminal-border bg-terminal-panel/60 p-4 sm:p-5">
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="flex flex-col gap-1.5 text-xs font-medium text-terminal-muted">
+            Stock
             <SymbolPicker
               className="w-40"
               value={symbolInput}
               onChange={setSymbolInput}
               allowEmpty
-              emptyLabel="All symbols"
+              emptyLabel="All stocks"
               disabled={Boolean(busy) || (embedded && Boolean(initialSymbol))}
             />
           </label>
-          <label className="flex items-center gap-2 text-xs text-terminal-muted pb-1">
+          <label className="flex items-center gap-2 pb-2 text-sm text-terminal-muted">
             <input
               type="checkbox"
               checked={offlineDemo}
               onChange={(e) => setOfflineDemo(e.target.checked)}
               disabled={Boolean(busy)}
             />
-            Pin historical clock {REEL_NOW} (fixture demo only — not live today)
+            <span>
+              Use classroom data <span className="text-terminal-muted/70">({REEL_NOW})</span>
+            </span>
           </label>
           <button
             type="button"
-            className="rounded border border-terminal-pass/60 bg-terminal-pass/10 px-3 py-1.5 text-xs text-terminal-pass disabled:opacity-50"
+            className="btn-primary"
             disabled={Boolean(busy)}
             onClick={() => void load()}
           >
@@ -247,16 +261,16 @@ export function TicketsWorkbench({
           </button>
           <button
             type="button"
-            className="rounded border border-terminal-border px-3 py-1.5 text-xs text-terminal-muted disabled:opacity-50"
+            className="btn-secondary"
             disabled={Boolean(busy)}
             onClick={() => void loadLog()}
+            title="Show the raw log of ticket decisions"
           >
-            Engine log
+            Decision log
           </button>
         </div>
-        <p className="text-[11px] text-terminal-muted">
-          Staging = budget writing <code className="text-terminal-text">trader/orders.json</code>.{" "}
-          ticket.py has no stage command.
+        <p className="text-xs text-terminal-muted">
+          Trades appear here after you plan them in step 2 (Plan a Trade).
         </p>
       </section>
 
@@ -265,8 +279,9 @@ export function TicketsWorkbench({
 
       {!bound && !error ? (
         <EmptyState
-          title="No tickets loaded"
-          detail="Complete size + risk for a symbol, then Preview tickets. Missing orders.json is a prerequisite error, not an empty success."
+          title="No planned trades to review yet"
+          detail="First plan a trade for a stock (entry, stop-loss, target and size). Then come back and press Preview tickets to review it here."
+          action={{ href: "/analyze", label: "Plan a trade first" }}
         />
       ) : null}
 
@@ -309,7 +324,7 @@ export function TicketsWorkbench({
           ) : null}
 
           {bound.tickets.empty ? (
-            <EmptyState title="No tickets" detail="orders.json produced no ticket rows." />
+            <EmptyState title="No trades in this plan" detail="The plan didn't produce any trades to review. Try planning a trade again." />
           ) : (
             <div className="overflow-x-auto rounded border border-terminal-border">
               <table className="min-w-full text-left text-xs">

@@ -183,7 +183,7 @@ export function OverviewDashboard() {
   if (state === "loading" && !bundle) {
     return (
       <div className="space-y-5">
-        <PageHeader title="Overview" subtitle="Loading system status…" />
+        <PageHeader title="System Status" subtitle="Loading system status…" />
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <SkeletonPanel />
           <SkeletonPanel />
@@ -199,8 +199,8 @@ export function OverviewDashboard() {
     return (
       <div className="space-y-5">
         <PageHeader
-          title="Overview"
-          subtitle="Backend connectivity required for live status."
+          title="System Status"
+          subtitle="The TraderOS engine isn't reachable. Start it with ./scripts/dev-start.sh, then refresh."
         />
         <ErrorDisplay
           title="Cannot reach TraderOS API"
@@ -231,8 +231,8 @@ export function OverviewDashboard() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Overview"
-        subtitle="Live health from /api/health and recent SQLite history. No invented prices or signals."
+        title="System Status"
+        subtitle="Is everything running? This page is mainly for troubleshooting — you don't need it day to day."
         badges={
           <>
             <StatusBadge tone={health?.ok ? "pass" : "block"}>
