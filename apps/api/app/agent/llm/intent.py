@@ -106,6 +106,32 @@ _ENTRY_RE = re.compile(
     r"\b(entr(y|ies|er)?|trigger|openable|conditions?\s+met|can\s+\w+\s+enter)\b",
     re.I,
 )
+# Beginner "advice" questions ("should I buy TSLA?"). TraderOS never gives
+# buy/sell advice — these route to the tools' evidence plus a clear boundary.
+_ADVICE_RE = re.compile(
+    r"\b("
+    r"should\s+(?:i|we)\s+(?:buy|sell|short|hold|invest\s+in|get\s+into|get\s+out\s+of)|"
+    r"(?:a\s+)?good\s+(?:buy|investment|stock\s+to\s+(?:buy|own))|"
+    r"good\s+time\s+to\s+(?:buy|sell|get\s+in)|"
+    r"(?:good|smart|safe)\s+idea\s+to\s+(?:buy|sell)|"
+    r"worth\s+buying|buy\s+or\s+sell|"
+    r"(?:do|would)\s+you\s+(?:recommend|suggest)\s+(?:buying|selling)"
+    r")\b",
+    re.I,
+)
+
+ADVICE_BOUNDARY_MARKDOWN = (
+    "**Short answer:** I can't tell you whether to buy or sell. TraderOS is a "
+    "paper research tool, not a financial adviser, and the original engines "
+    "don't produce buy/sell recommendations."
+)
+
+
+def is_advice_question(text: str) -> bool:
+    """True for "should I buy/sell X?"-style questions (never order placement)."""
+    return bool(_ADVICE_RE.search(normalize_intent_text(text or "")))
+
+
 _EXIT_RE = re.compile(r"\b(stop[- ]?loss|target|exit\s+plan|take[- ]?profit)\b", re.I)
 _SIZE_RE = re.compile(r"\b(size|sizing|shares|quantity|position\s+size|budget)\b", re.I)
 _RISK_RE = re.compile(
@@ -495,6 +521,7 @@ def is_current_entry_request(text: str) -> bool:
     return bool(
         _ENTRY_RE.search(raw)
         or _ANALYZE_RE.search(raw)
+        or _ADVICE_RE.search(raw)
         or re.search(
             r"\b("
             r"confirm|verify|missing|trigger|analysis|conditions_met|"
@@ -542,6 +569,7 @@ def current_unavailable_action(
             symbol=symbol or bound_symbol,
             session_mode=session_mode,
             mode_conflict=True,
+            advice_question=is_advice_question(text),
         ),
         params={
             "requested_data_mode": "live_research",
@@ -594,9 +622,13 @@ def current_market_unavailable_reply(
     symbol: Optional[str],
     session_mode: str,
     mode_conflict: bool = False,
+    advice_question: bool = False,
 ) -> str:
     sym = symbol or "the symbol"
-    lines = [
+    lines: list[str] = []
+    if advice_question:
+        lines += [ADVICE_BOUNDARY_MARKDOWN, ""]
+    lines += [
         f"I **cannot** confirm a **current** / real-time entry for **{sym}** from this request.",
         "Status: `CANNOT_VERIFY`.",
         "",
@@ -752,6 +784,7 @@ def plan_from_text(
                         symbol=symbol or bound_symbol,
                         session_mode=mode,
                         mode_conflict=True,
+                        advice_question=is_advice_question(raw),
                     ),
                     params={
                         "requested_data_mode": "live_research",
@@ -914,10 +947,13 @@ def plan_from_text(
                 wf["max_candidates"] = min(3, max(1, int(m_cap.group(1))))
             except ValueError:
                 pass
-        # Only bind user symbols when an explicit known ticker is present —
-        # never "UP" from "up to three".
-        if symbol and symbol in _KNOWN_SYMBOLS:
-            wf["symbols"] = [symbol]
+        # Only bind user symbols when an explicit known ticker is present in
+        # THIS message — never "UP" from "up to three", and never the session's
+        # previously bound symbol (otherwise "scan and analyze up to 3" after
+        # "analyze TSLA" silently narrows the scan to TSLA only).
+        explicit_symbol = extract_symbol(raw)
+        if explicit_symbol and explicit_symbol in _KNOWN_SYMBOLS:
+            wf["symbols"] = [explicit_symbol]
         # Latest / live freshness must not silently reuse classroom fixtures.
         if freshness == "live_research":
             wf["data_mode"] = "live_research"
@@ -1100,6 +1136,26 @@ def plan_from_text(
                     reasoning="trade_chain_missing_symbol",
                 )
             ]
+        return [_stock_analysis_action(sym, mode=mode, clock_now=clock_now)]
+
+    if _ADVICE_RE.search(raw):
+        sym = symbol or bound_symbol
+        if not sym or not _looks_like_ticker(sym):
+            return [
+                PlannedAction(
+                    kind="respond",
+                    draft_text=(
+                        ADVICE_BOUNDARY_MARKDOWN
+                        + "\n\nWhat I *can* do is show you what the original tools say. "
+                        "Name a stock — for example “Analyze TSLA” — or ask me to "
+                        "“Scan the market” to find setups worth researching."
+                    ),
+                    params={"request_kind": "advice_boundary"},
+                    reasoning="advice_question_missing_symbol",
+                )
+            ]
+        # Show the engines' evidence instead of an opinion; the analysis card
+        # already labels results "not a trade recommendation".
         return [_stock_analysis_action(sym, mode=mode, clock_now=clock_now)]
 
     return [

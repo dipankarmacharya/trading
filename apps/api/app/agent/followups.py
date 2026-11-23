@@ -1201,13 +1201,17 @@ def answer_missing(ep: ResearchEpisode, symbols: list[str]) -> str:
     return "\n".join(lines).strip()
 
 
-def answer_compare_setups(ep: ResearchEpisode) -> str:
+def answer_compare_setups(ep: ResearchEpisode, *, include_bottom_line: bool = True) -> str:
     secs = _sections(ep)
     scan = ep.report.get("scan") or {}
-    lines = [
-        "**Bottom line:** Scanner setups from the **existing** research report "
-        "(no new market scan).",
-        "",
+    lines = []
+    if include_bottom_line:
+        lines += [
+            "**Bottom line:** Scanner setups from the **existing** research report "
+            "(no new market scan).",
+            "",
+        ]
+    lines += [
         f"**Scanner as-of:** `{scan.get('data_as_of') or 'n/a'}` · "
         f"source `{scan.get('source') or 'n/a'}`",
         f"**Analysis clock (when used):** `{ep.clock_now or 'n/a'}`",
@@ -1482,9 +1486,10 @@ def answer_scanner_evidence_no_rank(ep: ResearchEpisode) -> str:
     """Explain scanner evidence without inventing subjective strength scores."""
     lines = [
         "**Bottom line:** I can show the **original scanner setups** from the saved "
-        "report. I will **not** invent an AI “strongest” trading score.",
+        "report (no new market scan). I will **not** invent an AI “strongest” "
+        "trading score.",
         "",
-        answer_compare_setups(ep),
+        answer_compare_setups(ep, include_bottom_line=False),
     ]
     return "\n".join(lines).strip()
 
