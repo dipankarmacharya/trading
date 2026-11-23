@@ -12,16 +12,16 @@ export function PageHeader({
   meta?: ReactNode;
 }) {
   return (
-    <header className="flex flex-col gap-3 border-b border-terminal-border pb-4 sm:flex-row sm:items-end sm:justify-between">
+    <header className="flex flex-col gap-3 pb-2 sm:flex-row sm:items-end sm:justify-between">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-xl font-semibold tracking-tight text-terminal-text sm:text-2xl">
+          <h1 className="text-2xl font-bold tracking-tight text-terminal-text sm:text-3xl">
             {title}
           </h1>
           {badges}
         </div>
         {subtitle ? (
-          <p className="mt-1 max-w-2xl text-sm text-terminal-muted">{subtitle}</p>
+          <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-terminal-muted">{subtitle}</p>
         ) : null}
       </div>
       {meta ? <div className="shrink-0 text-right">{meta}</div> : null}

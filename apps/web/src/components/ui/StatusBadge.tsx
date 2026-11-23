@@ -22,7 +22,7 @@ export function StatusBadge({
   return (
     <span
       title={title}
-      className={`inline-flex items-center rounded border px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider ${TONE[tone]}`}
+      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tracking-wide ${TONE[tone]}`}
     >
       {children}
     </span>

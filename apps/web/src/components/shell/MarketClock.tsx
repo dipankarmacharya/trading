@@ -8,15 +8,15 @@ export function MarketClock() {
 
   return (
     <div
-      className="text-right"
-      title="Local wall clock shown in America/New_York (not a live exchange feed)"
+      className="hidden text-right sm:block"
+      title="New York time (the US stock market's clock)"
       aria-live="polite"
     >
-      <div className="font-mono text-sm tabular-nums text-terminal-text">
+      <div className="text-sm font-medium tabular-nums text-terminal-text">
         {parts?.time ?? MARKET_TIME_PLACEHOLDERS.time}
       </div>
-      <div className="font-mono text-[10px] uppercase tracking-wider text-terminal-muted">
-        {parts ? `${parts.date} · ET` : MARKET_TIME_PLACEHOLDERS.dateLine}
+      <div className="text-[11px] text-terminal-muted">
+        {parts ? `${parts.date} · New York` : MARKET_TIME_PLACEHOLDERS.dateLine}
       </div>
     </div>
   );

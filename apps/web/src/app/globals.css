@@ -4,14 +4,15 @@
 
 :root {
   color-scheme: dark;
-  --bg: #0b0e11;
-  --panel: #12161c;
-  --border: #1e2530;
-  --text: #e8edf5;
-  --muted: #8b95a5;
-  --pass: #2dd4bf;
-  --wait: #f59e0b;
-  --block: #f04343;
+  --bg: #0d1117;
+  --panel: #151b24;
+  --border: #262f3d;
+  --text: #edf1f7;
+  --muted: #97a3b6;
+  --pass: #34d399;
+  --wait: #fbbf24;
+  --block: #f87171;
+  --accent: #7c8cf8;
 }
 
 html,
@@ -21,6 +22,16 @@ body {
   color: var(--text);
 }
 
+body {
+  /* A faint glow at the top keeps the dark theme from feeling flat. */
+  background-image: radial-gradient(
+    1200px 500px at 70% -10%,
+    rgba(124, 140, 248, 0.08),
+    transparent 60%
+  );
+  background-attachment: fixed;
+}
+
 /* Dense terminal tables */
 table {
   font-variant-numeric: tabular-nums;
@@ -28,13 +39,19 @@ table {
 
 /* Focus rings for accessibility */
 :focus-visible {
-  outline: 1px solid rgba(45, 212, 191, 0.55);
+  outline: 2px solid rgba(124, 140, 248, 0.6);
   outline-offset: 2px;
 }
 
 @layer components {
   .field {
-    @apply w-full rounded border border-terminal-border bg-[#0a0d11] px-2.5 py-1.5 font-mono text-xs text-terminal-text placeholder:text-terminal-muted/60 focus:border-terminal-pass/40 focus:outline-none disabled:opacity-50;
+    @apply w-full rounded border border-terminal-border bg-[#0f141c] px-3 py-2 text-sm text-terminal-text placeholder:text-terminal-muted/60 focus:border-accent/60 focus:outline-none disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-md bg-accent px-4 py-2 text-sm font-semibold text-[#0d1117] transition-colors hover:bg-[#95a2fa] disabled:opacity-50;
+  }
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-md border border-terminal-border bg-white/[0.03] px-4 py-2 text-sm font-medium text-terminal-text transition-colors hover:bg-white/[0.07] disabled:opacity-50;
   }
 }
 
@@ -44,7 +61,7 @@ table {
   height: 8px;
 }
 *::-webkit-scrollbar-thumb {
-  background: #1e2530;
+  background: #2a3342;
   border-radius: 4px;
 }
 *::-webkit-scrollbar-track {

@@ -10,6 +10,8 @@ const distDir = process.env.NEXT_DIST_DIR || ".next";
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   distDir,
+  // Hide the floating dev-mode badge; it covered the sidebar's practice-mode note.
+  devIndicators: false,
 };
 
 export default nextConfig;

@@ -1,5 +1,5 @@
-import { OverviewDashboard } from "@/components/overview/OverviewDashboard";
+import { TodayPage } from "@/components/today/TodayPage";
 
-export default function OverviewPage() {
-  return <OverviewDashboard />;
+export default function HomePage() {
+  return <TodayPage />;
 }
