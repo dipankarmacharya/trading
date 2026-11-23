@@ -51,8 +51,8 @@ export function ScannerIntegrityBanner({
         <p className="text-sm text-terminal-text">{message}</p>
       </div>
       {asOf ? (
-        <p className="shrink-0 font-mono text-[10px] uppercase tracking-wider text-terminal-muted">
-          Data as-of · {asOf}
+        <p className="shrink-0 text-xs text-terminal-muted">
+          Data from {asOf}
         </p>
       ) : null}
     </div>

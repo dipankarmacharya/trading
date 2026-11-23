@@ -2,6 +2,7 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { InfoTip } from "@/components/ui/InfoTip";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import type { ScanHit } from "@/lib/api/types";
 import {
@@ -85,9 +86,7 @@ export function ScannerResultsTable({
     <div className="space-y-3">
       <div className="flex flex-wrap items-end gap-2">
         <label className="min-w-[10rem] flex-1 space-y-1">
-          <span className="font-mono text-[10px] uppercase tracking-wider text-terminal-muted">
-            Search ticker
-          </span>
+          <span className="text-xs font-medium text-terminal-muted">Search</span>
           <input
             className="field"
             value={query}
@@ -95,13 +94,11 @@ export function ScannerResultsTable({
               setQuery(e.target.value);
               setPage(0);
             }}
-            placeholder="Filter display only"
+            placeholder="Type a ticker, e.g. BAC"
           />
         </label>
         <label className="space-y-1">
-          <span className="font-mono text-[10px] uppercase tracking-wider text-terminal-muted">
-            Setup filter
-          </span>
+          <span className="text-xs font-medium text-terminal-muted">Pattern</span>
           <select
             className="field min-w-[10rem]"
             value={setupFilter}
@@ -110,7 +107,7 @@ export function ScannerResultsTable({
               setPage(0);
             }}
           >
-            <option value="all">All setups</option>
+            <option value="all">All patterns</option>
             {setupOptions.map((s) => (
               <option key={s} value={s}>
                 {setupLabel(s)}
@@ -118,36 +115,36 @@ export function ScannerResultsTable({
             ))}
           </select>
         </label>
-        <p className="ml-auto font-mono text-[10px] text-terminal-muted">
-          Showing {pageRows.length} of {filtered.length} (source {hits.length}) · filters are
-          display-only
+        <p className="ml-auto text-xs text-terminal-muted">
+          Showing {pageRows.length} of {hits.length} stocks · click one to see why it matched
         </p>
       </div>
 
-      <div className="overflow-x-auto rounded border border-terminal-border">
+      <div className="overflow-x-auto rounded-lg border border-terminal-border">
         <table className="w-full min-w-[880px] border-collapse text-left text-sm">
           <thead className="bg-terminal-panel">
             <tr className="border-b border-terminal-border">
               <Th onClick={() => toggleSort("symbol")} active={sortKey === "symbol"} dir={sortDir}>
-                Ticker
+                Stock
               </Th>
-              <th className="px-3 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-terminal-muted">
-                Setups
+              <th className="px-3 py-2 text-xs font-medium text-terminal-muted">
+                Pattern
+                <InfoTip term="setup" label="What is a pattern?" />
               </th>
               <Th onClick={() => toggleSort("price")} active={sortKey === "price"} dir={sortDir}>
-                Last close
+                Price
               </Th>
               <Th onClick={() => toggleSort("rsi")} active={sortKey === "rsi"} dir={sortDir}>
                 RSI
               </Th>
               <Th onClick={() => toggleSort("volume")} active={sortKey === "volume"} dir={sortDir}>
-                Volume
+                Shares traded
               </Th>
               <Th onClick={() => toggleSort("dollar")} active={sortKey === "dollar"} dir={sortDir}>
-                $ Vol (derived)
+                $ traded
               </Th>
               <Th onClick={() => toggleSort("asof")} active={sortKey === "asof"} dir={sortDir}>
-                {mode === "orb" ? "Trigger" : "Close date"}
+                {mode === "orb" ? "Time" : "Date"}
               </Th>
             </tr>
           </thead>
@@ -162,28 +159,28 @@ export function ScannerResultsTable({
                     active ? "bg-terminal-pass/10" : "hover:bg-white/[0.03]"
                   }`}
                 >
-                  <td className="px-3 py-2 font-mono text-xs font-medium text-terminal-text">
+                  <td className="px-3 py-2 text-sm font-semibold text-terminal-text">
                     {hit.symbol}
                   </td>
                   <td className="px-3 py-2">
                     <div className="flex flex-wrap gap-1">
                       {(hit.setups || []).map((s) => (
-                        <StatusBadge key={s} tone={s === "orb" ? "wait" : "neutral"}>
-                          {s}
+                        <StatusBadge key={s} tone={s === "orb" ? "wait" : "neutral"} title={s}>
+                          {setupLabel(s)}
                         </StatusBadge>
                       ))}
                     </div>
                   </td>
-                  <td className="px-3 py-2 font-mono text-xs tabular-nums">
+                  <td className="px-3 py-2 text-sm tabular-nums">
                     {formatPrice(hit.price)}
                   </td>
-                  <td className="px-3 py-2 font-mono text-xs tabular-nums">
+                  <td className="px-3 py-2 text-sm tabular-nums">
                     {formatRsi(hit.rsi ?? null)}
                   </td>
-                  <td className="px-3 py-2 font-mono text-xs tabular-nums">
+                  <td className="px-3 py-2 text-sm tabular-nums">
                     {formatVolume(hit.volume ?? null)}
                   </td>
-                  <td className="px-3 py-2 font-mono text-xs tabular-nums text-terminal-muted">
+                  <td className="px-3 py-2 text-sm tabular-nums text-terminal-muted">
                     {formatDollars(dollarVolume(hit))}
                   </td>
                   <td className="px-3 py-2 font-mono text-xs text-terminal-muted">
@@ -199,18 +196,18 @@ export function ScannerResultsTable({
       <div className="flex items-center justify-between gap-2">
         <button
           type="button"
-          className="rounded border border-terminal-border px-2 py-1 font-mono text-[10px] uppercase text-terminal-muted disabled:opacity-40"
+          className="rounded-md border border-terminal-border px-3 py-1 text-xs text-terminal-muted disabled:opacity-40"
           disabled={safePage <= 0}
           onClick={() => setPage((p) => Math.max(0, p - 1))}
         >
           Prev
         </button>
-        <span className="font-mono text-[10px] text-terminal-muted">
+        <span className="text-xs text-terminal-muted">
           Page {safePage + 1} / {pageCount}
         </span>
         <button
           type="button"
-          className="rounded border border-terminal-border px-2 py-1 font-mono text-[10px] uppercase text-terminal-muted disabled:opacity-40"
+          className="rounded-md border border-terminal-border px-3 py-1 text-xs text-terminal-muted disabled:opacity-40"
           disabled={safePage >= pageCount - 1}
           onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
         >
@@ -254,7 +251,7 @@ function Th({
       <button
         type="button"
         onClick={onClick}
-        className={`font-mono text-[10px] uppercase tracking-[0.14em] ${
+        className={`text-xs font-medium ${
           active ? "text-terminal-pass" : "text-terminal-muted hover:text-terminal-text"
         }`}
       >

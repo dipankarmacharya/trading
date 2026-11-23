@@ -184,14 +184,14 @@ export function ScannerWorkbench() {
       if (busy) {
         return {
           kind: "idle",
-          message: "Scanner job is queued or running — not completed yet.",
+          message: "Scanning… this can take a minute.",
           asOf: null,
         };
       }
       if (currentMeta?.failed) {
         return {
           kind: "failed",
-          message: "Last scan attempt failed. Market data or tool error — not a zero-hit result.",
+          message: "The last scan didn't finish — usually a market-data problem. Try again, or tick “Use classroom data”.",
           asOf: currentMeta.finishedAt,
         };
       }
@@ -199,21 +199,21 @@ export function ScannerWorkbench() {
         return {
           kind: "zero_hits",
           message:
-            "Successful scan with zero matches. Workspace watchlist may still hold a prior successful promote (not shown as current).",
+            "Scan finished — no stocks matched a pattern this time. That's a normal result.",
           asOf: currentScan?.as_of || currentMeta.finishedAt,
         };
       }
       if (currentMeta?.partial) {
         return {
           kind: "partial",
-          message: "Completed with PARTIAL ORB confirmation. Some candidates were not stage-2 confirmed.",
+          message: "Scan finished, but some stocks couldn't be double-checked with minute-by-minute data.",
           asOf: currentScan?.as_of,
         };
       }
       if (currentMeta && (currentScan?.hits?.length || 0) > 0) {
         return {
           kind: "matches",
-          message: "Successful scan with matches from the original trader-scanner engine.",
+          message: `Found ${currentScan?.hits?.length || 0} stocks matching a pattern. Click one to see why.`,
           asOf: currentScan?.as_of,
         };
       }
@@ -221,7 +221,7 @@ export function ScannerWorkbench() {
         return {
           kind: "stale_watchlist",
           message:
-            "Showing last saved workspace watchlist (not necessarily from this session). Run a scan to refresh the current result.",
+            "Showing your last saved scan results — they may be old. Press “Find stocks” for fresh ones.",
           asOf: watchlist.as_of,
         };
       }
@@ -234,7 +234,7 @@ export function ScannerWorkbench() {
       }
       return {
         kind: "idle",
-        message: "Ready to run a scan against the local FastAPI scanner endpoints.",
+        message: "Ready when you are — press “Find stocks”.",
         asOf: historyAsOf,
       };
     }, [busy, currentMeta, currentScan, watchlist, historyAsOf]);
@@ -333,15 +333,9 @@ export function ScannerWorkbench() {
       <PageHeader
         title="Find Stocks"
         subtitle="Step 1 · Check thousands of stocks for chart patterns. A match means “worth a closer look” — it is not a buy list."
-        badges={
-          <>
-            <StatusBadge tone="pass">Live</StatusBadge>
-            <StatusBadge tone="muted">Paper</StatusBadge>
-          </>
-        }
         meta={
-          <div className="font-mono text-[10px] text-terminal-muted">
-            Last history as-of {formatTimestamp(historyAsOf)}
+          <div className="text-xs text-terminal-muted">
+            Last scan data from {formatTimestamp(historyAsOf)}
           </div>
         }
       />

@@ -193,9 +193,7 @@ export function AgentMessageList({
           <div key={m.id} className="flex justify-start">
             <div className="max-w-[95%] rounded-lg rounded-bl-sm border border-terminal-border bg-terminal-panel px-3 py-2.5 sm:max-w-[85%]">
               <div className="mb-2 flex flex-wrap items-center gap-1.5">
-                <span className="font-mono text-[10px] uppercase tracking-wider text-terminal-pass">
-                  Agent
-                </span>
+                <span className="text-xs font-semibold text-accent">Assistant</span>
                 {m.pending ? (
                   <StatusBadge tone="wait">Working</StatusBadge>
                 ) : null}
@@ -290,9 +288,7 @@ export function AgentMessageList({
 
               {followUps.length > 0 ? (
                 <div className="mt-3 space-y-1.5 border-t border-terminal-border/60 pt-2">
-                  <p className="font-mono text-[10px] uppercase tracking-wider text-terminal-muted">
-                    Try next
-                  </p>
+                  <p className="text-xs font-medium text-terminal-muted">Ask next</p>
                   <div className="flex flex-wrap gap-1.5">
                     {followUps.map((f) => (
                       <button

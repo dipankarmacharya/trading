@@ -187,7 +187,7 @@ export function TicketsWorkbench({
           badges={
             <>
               <StatusBadge tone="pass">Phase 5.5</StatusBadge>
-              <StatusBadge tone="muted">No real broker submit</StatusBadge>
+              <StatusBadge tone="muted">Pretend money only</StatusBadge>
             </>
           }
         />

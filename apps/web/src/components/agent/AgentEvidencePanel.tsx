@@ -19,12 +19,10 @@ export function AgentEvidencePanel({ turn }: { turn: AgentTurn }) {
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
-        <span className="font-mono uppercase tracking-wider">
-          Technical details
-        </span>
-        <span className="font-mono text-[10px]">
+        <span className="font-medium">Technical details (optional)</span>
+        <span className="text-xs">
           {open ? "Hide" : "Show"} · {tools.length} tool
-          {tools.length === 1 ? "" : "s"} · {evidence.length} evidence
+          {tools.length === 1 ? "" : "s"} used
         </span>
       </button>
       {open ? (

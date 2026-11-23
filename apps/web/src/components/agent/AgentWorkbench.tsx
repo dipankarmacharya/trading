@@ -538,7 +538,7 @@ export function AgentWorkbench() {
         </div>
       ) : null}
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded border border-terminal-border bg-[#0c1016]">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-terminal-border bg-[#0f141c]">
         <AgentMessageList
           messages={messages}
           mode={mode}
@@ -558,8 +558,8 @@ export function AgentWorkbench() {
           disabled={busy || booting || !sessionId}
           placeholder={
             mode === "offline_fixture"
-              ? "e.g. Analyze TSLA using the historical fixture…"
-              : "e.g. Ask for a symbol in live research (no invented prices)…"
+              ? "Ask anything — e.g. “Plan a TSLA trade and explain it simply”"
+              : "Ask about a stock — e.g. “Analyze AAPL and explain it simply”"
           }
         />
       </div>

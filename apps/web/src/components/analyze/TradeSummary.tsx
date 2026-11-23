@@ -1,6 +1,8 @@
 "use client";
 
+import { InfoTip } from "@/components/ui/InfoTip";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import type { GlossaryKey } from "@/lib/glossary";
 import { formatPrice } from "@/lib/scanner/derive";
 import type {
   BudgetSizeResponse,
@@ -9,16 +11,27 @@ import type {
   RiskCheckResponse,
 } from "@/lib/api/types";
 
+type Tone = "pass" | "wait" | "block" | "muted";
+
+const SETUP_NAMES: Record<string, string> = {
+  orb: "Opening range breakout",
+  level: "Price level breakout",
+};
+
 function Cell({
   label,
   value,
   hint,
   tone,
+  term,
+  big = false,
 }: {
   label: string;
   value: string;
   hint?: string;
-  tone?: "pass" | "wait" | "block" | "muted";
+  tone?: Tone;
+  term?: GlossaryKey;
+  big?: boolean;
 }) {
   const color =
     tone === "pass"
@@ -27,18 +40,27 @@ function Cell({
         ? "text-terminal-wait"
         : tone === "block"
           ? "text-terminal-block"
-          : "text-terminal-text";
+          : value === "—"
+            ? "text-terminal-muted"
+            : "text-terminal-text";
   return (
-    <div className="min-w-0">
-      <div className="font-mono text-[9px] uppercase tracking-[0.14em] text-terminal-muted">
+    <div className="min-w-0 rounded-lg bg-white/[0.03] px-3 py-2.5">
+      <div className="flex items-start text-xs leading-snug text-terminal-muted">
         {label}
+        {term ? <InfoTip term={term} label={`About: ${label}`} align="start" /> : null}
       </div>
-      <div className={`mt-0.5 truncate font-mono text-sm tabular-nums ${color}`}>{value}</div>
-      {hint ? (
-        <div className="truncate font-mono text-[10px] text-terminal-muted">{hint}</div>
-      ) : null}
+      <div className={`mt-1 break-words font-semibold tabular-nums ${big ? "text-xl" : "text-[15px] leading-snug"} ${color}`}>
+        {value}
+      </div>
+      {hint ? <div className="mt-0.5 text-xs text-terminal-muted">{hint}</div> : null}
     </div>
   );
+}
+
+function money(v: unknown): string | null {
+  const n = Number(v);
+  if (v == null || Number.isNaN(n)) return null;
+  return `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 export function TradeSummary({
@@ -61,8 +83,16 @@ export function TradeSummary({
   asOf?: string | null;
 }) {
   const status = entry?.entry?.status;
-  const statusTone =
+  const statusTone: Tone =
     status === "triggered" ? "pass" : status === "waiting" ? "wait" : status ? "block" : "muted";
+  const statusText =
+    status === "triggered"
+      ? "Price reached the entry"
+      : status === "waiting"
+        ? "Waiting — not reached yet"
+        : status
+          ? String(status)
+          : "—";
   const labeled = budget?.budget?.labeled;
   const sizing = (budget?.budget?.upstream as { sizing?: Record<string, unknown> } | undefined)
     ?.sizing;
@@ -70,87 +100,76 @@ export function TradeSummary({
   const plannedRisk = labeled?.planned_risk_usd ?? sizing?.max_loss;
   const verdicts = risk?.risk?.summary?.verdicts;
   const allPass = risk?.risk?.summary?.all_pass;
-  const riskLabel = !risk
-    ? "—"
-    : allPass
-      ? "PASS (rules)"
-      : verdicts?.some((v) => v.verdict === "BLOCK")
-        ? "BLOCK"
-        : "—";
+  const blocked = Boolean(risk && !allPass && verdicts?.some((v) => v.verdict === "BLOCK"));
 
-  const hasAny = Boolean(entry || plan || budget || risk);
+  const entryPrice = entry?.entry?.trigger?.price != null ? formatPrice(entry.entry.trigger.price) : null;
+  const stop = plan?.stop != null ? formatPrice(plan.stop) : null;
+  const target = plan?.target != null ? formatPrice(plan.target) : null;
+  const riskMoney = money(plannedRisk);
+  const complete = Boolean(entryPrice && stop && target && shares != null);
 
   return (
-    <section className="rounded border border-terminal-border bg-terminal-panel/70 px-3 py-3 sm:px-4">
-      <div className="mb-2 flex flex-wrap items-center gap-2">
-        <h2 className="font-mono text-[10px] uppercase tracking-[0.16em] text-terminal-muted">
-          Trade summary
+    <section className="rounded-xl border border-terminal-border bg-terminal-panel/80 p-4 shadow-card sm:p-5">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <h2 className="text-base font-semibold text-terminal-text">
+          Your plan{symbol ? ` for ${symbol}` : ""}
         </h2>
-        <StatusBadge tone="muted">Paper</StatusBadge>
         <StatusBadge tone={offline ? "wait" : "neutral"}>
-          {offline ? "Offline fixture" : "Live / engine"}
+          {offline ? "Classroom data" : "Today's market"}
         </StatusBadge>
-        {!hasAny ? <StatusBadge tone="muted">Waiting</StatusBadge> : null}
-        {status ? <StatusBadge tone={statusTone}>{String(status).toUpperCase()}</StatusBadge> : null}
         {risk ? (
-          <StatusBadge tone={allPass ? "pass" : "block"} title="Rules verdict only — not a BUY">
-            {riskLabel}
-          </StatusBadge>
+          <StatusBadge tone={allPass ? "pass" : "block"}>{allPass ? "PASS" : "BLOCK"}</StatusBadge>
         ) : null}
       </div>
-      <div className="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-3">
-        <Cell label="Symbol" value={symbol || "—"} hint={setup || undefined} />
+
+      {complete ? (
+        <p className="mb-3 rounded-lg bg-accent/[0.08] px-3 py-2.5 text-sm leading-relaxed text-terminal-text">
+          Buy <strong>{String(shares)}</strong> shares at about <strong>{entryPrice}</strong>. If it
+          falls to <strong>{stop}</strong>, sell to cut the loss
+          {riskMoney ? (
+            <>
+              {" "}
+              (about <strong>{riskMoney}</strong>)
+            </>
+          ) : null}
+          . If it rises to <strong>{target}</strong>, sell to take the profit.
+          <span className="mt-1 block text-xs text-terminal-muted">
+            This is the tools&apos; plan to practice with — not advice to buy.
+          </span>
+        </p>
+      ) : (
+        <p className="mb-3 text-sm text-terminal-muted">
+          {entry || plan || budget || risk
+            ? "Some steps are still missing — the empty boxes fill in as each step finishes."
+            : "Press “Make my plan” and the boxes below fill in."}
+        </p>
+      )}
+
+      <div className="grid grid-cols-2 gap-2">
+        <Cell label="Buy at (entry)" value={entryPrice ?? "—"} term="entry" big />
+        <Cell label="Cut loss at (stop-loss)" value={stop ?? "—"} term="stopLoss" big tone={stop ? "block" : undefined} />
+        <Cell label="Take profit at (target)" value={target ?? "—"} term="target" big tone={target ? "pass" : undefined} />
+        <Cell label="Shares" value={shares != null ? String(shares) : "—"} term="positionSize" />
+        <Cell label="Most you'd lose" value={riskMoney ?? "—"} term="plannedRisk" />
         <Cell
-          label="Entry status"
-          value={status ? String(status).toUpperCase() : "Waiting"}
-          hint={entry?.entry?.trigger?.time || entry?.entry?.reason?.slice(0, 40)}
-          tone={statusTone === "muted" ? undefined : statusTone}
-        />
-        <Cell
-          label="Entry price"
-          value={
-            entry?.entry?.trigger?.price != null
-              ? formatPrice(entry.entry.trigger.price)
-              : "Unavailable"
-          }
-        />
-        <Cell label="Stop-loss" value={plan?.stop != null ? formatPrice(plan.stop) : "Unavailable"} />
-        <Cell
-          label="Take-profit"
-          value={plan?.target != null ? formatPrice(plan.target) : "Unavailable"}
-        />
-        <Cell
-          label="Risk / share"
-          value={plan?.risk_per_share != null ? formatPrice(plan.risk_per_share) : "Unavailable"}
-        />
-        <Cell label="Position size" value={shares != null ? `${shares} sh` : "Unavailable"} />
-        <Cell
-          label="Planned risk $"
-          value={
-            plannedRisk != null
-              ? `$${Number(plannedRisk).toLocaleString("en-US", {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })}`
-              : "Unavailable"
-          }
-        />
-        <Cell
-          label="Risk verdict"
-          value={riskLabel === "—" ? "Unavailable" : riskLabel}
-          hint={allPass ? "Not a BUY · rules only" : undefined}
+          label="Risk check"
+          value={!risk ? "—" : allPass ? "Within your limits" : blocked ? "Over your limits" : "Unclear"}
+          term="riskCheck"
           tone={risk ? (allPass ? "pass" : "block") : undefined}
         />
         <Cell
-          label="Data as-of"
-          value={asOf || (entry?.as_of ? entry.as_of.slice(0, 19) : "—")}
-          hint={offline ? "Fixture clock" : "Engine / API"}
+          label="Entry status"
+          value={statusText}
+          hint={entry?.entry?.trigger?.time || undefined}
+          tone={statusTone === "muted" ? undefined : statusTone}
+        />
+        <Cell label="Pattern" value={SETUP_NAMES[setup] ?? (setup || "—")} term="setup" />
+        <Cell
+          label="Data from"
+          value={asOf || (entry?.as_of ? entry.as_of.slice(0, 16).replace("T", " ") : "—")}
+          term="dataAsOf"
         />
       </div>
-      <p className="mt-2 text-[11px] text-terminal-muted">
-        Unavailable cells mean that stage has not completed for this symbol. Risk PASS clears paper
-        rules only — never auto-trades.
-      </p>
     </section>
   );
 }

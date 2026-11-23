@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BeginnerGuide } from "@/components/ui/BeginnerGuide";
 import { ErrorDisplay } from "@/components/ui/ErrorDisplay";
+import { InfoTip } from "@/components/ui/InfoTip";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { SymbolPicker } from "@/components/ui/SymbolPicker";
@@ -90,6 +91,10 @@ export function AnalyzeWorkbench({
   const [offlineDemo, setOfflineDemo] = useState(false);
   const [offlineNow, setOfflineNow] = useState(ENTRY_OFFLINE_NOW_TRIGGERED);
   const [writeArtifacts, setWriteArtifacts] = useState(true);
+  /** "Make my plan": run entry → exit → size → risk one after another. */
+  const [autoPlan, setAutoPlan] = useState(false);
+  const [autoPlanNote, setAutoPlanNote] = useState<string | null>(null);
+  const [showAllStages, setShowAllStages] = useState(false);
 
   const [watchlist, setWatchlist] = useState<ScanDocument | null>(null);
   const [watchlistError, setWatchlistError] = useState<string | null>(null);
@@ -557,6 +562,48 @@ export function AnalyzeWorkbench({
     setRiskRes({ data: res.data, fetchedAt: res.fetchedAt, symbol: sym });
   };
 
+  // Advance the "Make my plan" chain whenever the previous step finishes.
+  useEffect(() => {
+    if (!autoPlan || busy) return;
+    if (stageError) {
+      setAutoPlan(false);
+      setAutoPlanNote("A step couldn't finish — see the message below.");
+      return;
+    }
+    if (!entryForSymbol) return;
+    if (!entryTriggered) {
+      setAutoPlan(false);
+      setAutoPlanNote(
+        "The price hasn't reached the entry point yet, so there's nothing to plan right now. Try again later, or practice with classroom data.",
+      );
+      return;
+    }
+    if (!(exitForSymbol || planForSymbol)) {
+      void runExit();
+      return;
+    }
+    if (!budgetForSymbol) {
+      void runBudget();
+      return;
+    }
+    if (!riskForSymbol) {
+      void runRisk();
+      return;
+    }
+    setAutoPlan(false);
+    setAutoPlanNote(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- run functions are recreated each render; the stage results drive this chain
+  }, [autoPlan, busy, stageError, entryForSymbol, entryTriggered, exitForSymbol, planForSymbol, budgetForSymbol, riskForSymbol]);
+
+  const showStages = showAllStages || (focus != null && focus !== "all");
+
+  const startAutoPlan = () => {
+    if (!symbol) return;
+    setAutoPlanNote(null);
+    setAutoPlan(true);
+    void runEntry();
+  };
+
   const show = (id: string) => {
     if (!focus || focus === "all") return true;
     if (id === "research") return true;
@@ -990,37 +1037,39 @@ export function AnalyzeWorkbench({
         badges={
           <>
             <StatusBadge tone="pass">Phase 4.1</StatusBadge>
-            <StatusBadge tone="muted">Paper</StatusBadge>
             {offlineDemo ? <StatusBadge tone="wait">Offline fixture</StatusBadge> : (
               <StatusBadge tone="neutral">Live / Yahoo path</StatusBadge>
             )}
           </>
         }
         meta={
-          <div className="font-mono text-[10px] text-terminal-muted">
-            Workspace {symbol || "—"} · as-of {summaryAsOf || "unavailable"} · source{" "}
-            {offlineDemo ? "offline TSLA Oct 19 reel" : "engine / live"}
-          </div>
+          symbol ? (
+            <div className="text-xs text-terminal-muted">
+              {offlineDemo ? "Classroom data" : "Today's market"}
+              {summaryAsOf ? ` · data from ${summaryAsOf}` : ""}
+            </div>
+          ) : null
         }
       />
 
       {focus && focus !== "all" ? (
         <p className="rounded border border-terminal-border/80 px-3 py-1.5 text-xs text-terminal-muted">
-          Focused desk.{" "}
+          You&apos;re looking at one step on its own.{" "}
           <Link
             href={symbol ? `/analyze?symbol=${encodeURIComponent(symbol)}` : "/analyze"}
             className="text-terminal-pass hover:underline"
           >
-            Full guided workspace
+            See the full plan
           </Link>
         </p>
       ) : null}
 
-      <section className="rounded border border-terminal-border bg-terminal-panel/40 p-2.5 sm:p-3">
-        <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto] sm:items-end">
-          <label className="block space-y-1">
-            <span className="font-mono text-[10px] uppercase tracking-wider text-terminal-muted">
-              Symbol
+      <section className="space-y-4 rounded-xl border border-terminal-border bg-terminal-panel/60 p-4 shadow-card sm:p-5">
+        <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
+          <label className="block space-y-1.5">
+            <span className="flex items-center text-sm font-medium text-terminal-text">
+              Which stock?
+              <InfoTip term="tickers" label="What is a ticker?" align="start" />
             </span>
             <SymbolPicker
               value={symbolInput}
@@ -1028,110 +1077,153 @@ export function AnalyzeWorkbench({
                 setSymbolInput(s);
                 if (s) bindSymbol(s);
               }}
+              disabled={autoPlan}
             />
           </label>
           <button
             type="button"
-            className="rounded border border-terminal-pass/40 bg-terminal-pass/10 px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider text-terminal-pass hover:bg-terminal-pass/20"
-            onClick={() => bindSymbol(symbolInput)}
+            className="btn-primary h-10 px-6 text-base"
+            onClick={startAutoPlan}
+            disabled={!symbol || autoPlan || Boolean(busy) || !writeArtifacts}
           >
-            Bind symbol
+            {autoPlan ? "Making your plan…" : "Make my plan"}
           </button>
-          <Link
-            href="/scanner"
-            className="rounded border border-terminal-border px-3 py-1.5 text-center font-mono text-[10px] uppercase tracking-wider text-terminal-muted hover:text-terminal-text"
-          >
-            Scanner
-          </Link>
-          <Link
-            href={symbol ? `/timemachine?symbol=${encodeURIComponent(symbol)}` : "/timemachine"}
-            className="rounded border border-terminal-border px-3 py-1.5 text-center font-mono text-[10px] uppercase tracking-wider text-terminal-muted hover:text-terminal-text"
-          >
-            Time Machine
-          </Link>
-          <Link
-            href={symbol ? `/charts/${encodeURIComponent(symbol)}` : "/charts"}
-            className="rounded border border-terminal-border px-3 py-1.5 text-center font-mono text-[10px] uppercase tracking-wider text-terminal-muted hover:text-terminal-text"
-          >
-            Chart
-          </Link>
         </div>
-        <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-terminal-muted">
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={offlineDemo}
-              onChange={(e) => setOfflineDemo(e.target.checked)}
-            />
-            Offline TSLA Oct 19 reel
-          </label>
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={writeArtifacts}
-              onChange={(e) => setWriteArtifacts(e.target.checked)}
-            />
-            Write artifacts (needed for size/risk)
-          </label>
-          {!writeArtifacts ? (
-            <span className="text-terminal-wait">Writes off — budget/risk blocked.</span>
-          ) : null}
-          {offlineDemo ? (
-            <label className="flex items-center gap-2 font-mono text-[10px]">
-              --now
-              <select
-                className="field w-auto"
-                value={offlineNow}
-                onChange={(e) => setOfflineNow(e.target.value)}
+
+        <label className="flex items-start gap-2.5 rounded-lg bg-white/[0.03] px-3 py-2.5 text-sm text-terminal-muted">
+          <input
+            type="checkbox"
+            className="mt-1"
+            checked={offlineDemo}
+            disabled={autoPlan}
+            onChange={(e) => {
+              setOfflineDemo(e.target.checked);
+              if (e.target.checked) {
+                setOfflineNow(ENTRY_OFFLINE_NOW_TRIGGERED);
+                if (symbol !== "TSLA") bindSymbol("TSLA");
+              }
+            }}
+          />
+          <span>
+            <span className="font-medium text-terminal-text">Use classroom data</span> — practice with
+            a saved Tesla (TSLA) example from Oct 19, 2026. Works any time, even when the market is
+            closed.
+            <InfoTip term="classroom" label="What is classroom data?" />
+          </span>
+        </label>
+
+        {symbol ? (
+          <ol className="grid gap-2 sm:grid-cols-4" aria-label="Plan progress">
+            {(
+              [
+                ["Entry", "Has the price reached the buy point?", entryState],
+                ["Exit plan", "Stop-loss and target", exitState],
+                ["Size", "How many shares", budgetState],
+                ["Risk check", "Within your limits?", riskState],
+              ] as const
+            ).map(([name, what, state], i) => (
+              <li
+                key={name}
+                className={`rounded-lg border px-3 py-2 ${
+                  state === "completed"
+                    ? "border-terminal-pass/30 bg-terminal-pass/[0.06]"
+                    : state === "running"
+                      ? "border-accent/40 bg-accent/[0.06]"
+                      : state === "blocked" || state === "waiting"
+                        ? "border-terminal-wait/30 bg-terminal-wait/[0.05]"
+                        : "border-terminal-border bg-white/[0.02]"
+                }`}
               >
-                <option value={ENTRY_OFFLINE_NOW_WAITING}>10:12 waiting</option>
-                <option value={ENTRY_OFFLINE_NOW_TRIGGERED}>10:15 triggered</option>
-              </select>
-            </label>
-          ) : (
-            <StatusBadge tone="neutral">Live Yahoo path</StatusBadge>
-          )}
-        </div>
-        {!scannerMatched && symbol ? (
-          <p className="mt-2 rounded border border-terminal-wait/30 bg-terminal-wait/5 px-2.5 py-1.5 text-xs text-terminal-wait">
-            Manual research for {symbol} — not claiming a scanner pass.
+                <p className="text-sm font-medium text-terminal-text">
+                  {state === "completed" ? "✓ " : `${i + 1}. `}
+                  {name}
+                </p>
+                <p className="text-xs text-terminal-muted">
+                  {state === "running"
+                    ? "Working…"
+                    : state === "completed"
+                      ? "Done"
+                      : state === "waiting"
+                        ? "Not reached yet"
+                        : state === "blocked"
+                          ? name === "Risk check"
+                            ? "Over your limits"
+                            : "Can't continue"
+                          : what}
+                </p>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="text-sm text-terminal-muted">
+            Pick a stock (or tick “Use classroom data”), then press <strong className="text-terminal-text">Make my plan</strong>.
+            Not sure which stock? <Link href="/scanner" className="text-accent hover:underline">Find stocks first</Link>.
+          </p>
+        )}
+
+        {autoPlanNote ? (
+          <p className="rounded-lg border border-terminal-wait/30 bg-terminal-wait/[0.07] px-3 py-2 text-sm text-terminal-wait">
+            {autoPlanNote}
           </p>
         ) : null}
+        {!scannerMatched && symbol ? (
+          <p className="text-xs text-terminal-muted">
+            {symbol} wasn&apos;t in your latest scan results — that&apos;s fine, you can still plan it.
+          </p>
+        ) : null}
+
+        <details className="rounded-lg border border-terminal-border/70 px-3 py-2 text-sm text-terminal-muted">
+          <summary className="cursor-pointer select-none text-xs font-medium">More options</summary>
+          <div className="mt-3 flex flex-wrap items-center gap-4">
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={writeArtifacts}
+                onChange={(e) => setWriteArtifacts(e.target.checked)}
+              />
+              Save results between steps (needed for size and risk)
+            </label>
+            {offlineDemo ? (
+              <label className="flex items-center gap-2">
+                Classroom time
+                <select
+                  className="field w-auto"
+                  value={offlineNow}
+                  onChange={(e) => setOfflineNow(e.target.value)}
+                >
+                  <option value={ENTRY_OFFLINE_NOW_WAITING}>10:12 — before the entry</option>
+                  <option value={ENTRY_OFFLINE_NOW_TRIGGERED}>10:15 — at the entry</option>
+                </select>
+              </label>
+            ) : null}
+            <Link href={symbol ? `/charts/${encodeURIComponent(symbol)}` : "/charts"} className="text-accent hover:underline">
+              Open chart
+            </Link>
+            <Link href={symbol ? `/timemachine?symbol=${encodeURIComponent(symbol)}` : "/timemachine"} className="text-accent hover:underline">
+              Open Time Machine
+            </Link>
+          </div>
+          {!writeArtifacts ? (
+            <p className="mt-2 text-terminal-wait">Saving is off — size and risk can&apos;t run, so “Make my plan” is disabled.</p>
+          ) : null}
+        </details>
       </section>
 
+      {symbol && (entryForSymbol || planForSymbol || budgetForSymbol || riskForSymbol) ? (
+        <div className="flex flex-wrap gap-3">
+          <Link href="/tickets" className={riskForSymbol?.risk?.summary?.all_pass ? "btn-primary" : "btn-secondary"}>
+            Next: practice this trade →
+          </Link>
+        </div>
+      ) : null}
+
+      {showStages ? (
       <WorkflowNav
         states={stageStates}
         activeId={activeStage}
         onSelect={focusStage}
         visible={(id) => show(id)}
       />
-
-      {symbol ? (
-        <section className="rounded border border-terminal-border bg-terminal-panel/30 px-3 py-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="font-mono text-sm text-terminal-text">{symbol}</h2>
-              <p className="font-mono text-[10px] text-terminal-muted">
-                setup {setup} · data as-of {summaryAsOf || "unavailable"} ·{" "}
-                {offlineDemo ? "offline TSLA Oct 19 reel" : "live Yahoo path"}
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              <StatusBadge tone={entryState === "completed" ? "pass" : "muted"}>
-                Entry {entryState}
-              </StatusBadge>
-              <StatusBadge tone={exitState === "completed" ? "pass" : "muted"}>
-                Plan {exitState}
-              </StatusBadge>
-              <StatusBadge tone={riskState === "completed" ? "pass" : riskState === "blocked" ? "block" : "muted"}>
-                Risk {riskState}
-              </StatusBadge>
-              <StatusBadge tone={tmState === "completed" ? "pass" : "muted"}>
-                TM {tmState}
-              </StatusBadge>
-            </div>
-          </div>
-        </section>
       ) : null}
 
       {symbol ? (
@@ -1172,8 +1264,8 @@ export function AnalyzeWorkbench({
 
       {symbol ? (
         <details className="rounded border border-terminal-border bg-terminal-panel/20 open:bg-terminal-panel/30">
-          <summary className="cursor-pointer px-3 py-2 font-mono text-[10px] uppercase tracking-wider text-terminal-muted">
-            Explanations · missing data · technical brief
+          <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-terminal-muted">
+            Why these numbers? (details)
           </summary>
           <div className="border-t border-terminal-border px-3 py-2">
             <TechnicalBrief
@@ -1195,7 +1287,26 @@ export function AnalyzeWorkbench({
         />
       ) : null}
 
-      {show("research") ? (
+      {focus === "all" || !focus ? (
+        <button
+          type="button"
+          onClick={() => setShowAllStages((v) => !v)}
+          className="flex w-full items-center justify-between rounded-xl border border-terminal-border bg-white/[0.02] px-4 py-3 text-left hover:bg-white/[0.04]"
+          aria-expanded={showAllStages}
+        >
+          <span>
+            <span className="block text-sm font-semibold text-terminal-text">
+              {showAllStages ? "Hide" : "Show"} all research steps
+            </span>
+            <span className="block text-xs text-terminal-muted">
+              Optional: news, company reports, each planning step on its own, Time Machine, alerts and more.
+            </span>
+          </span>
+          <span className="text-terminal-muted">{showAllStages ? "▴" : "▾"}</span>
+        </button>
+      ) : null}
+
+      {showStages && show("research") ? (
         <StageCard
           id="stage-research"
           step="Stage 1"
@@ -1261,7 +1372,7 @@ export function AnalyzeWorkbench({
         </StageCard>
       ) : null}
 
-      {show("news") ? (
+      {showStages && show("news") ? (
         <StageCard
           id="stage-news"
           step="Stage 2"
@@ -1299,7 +1410,7 @@ export function AnalyzeWorkbench({
         </StageCard>
       ) : null}
 
-      {show("analyst") ? (
+      {showStages && show("analyst") ? (
         <StageCard
           id="stage-analyst"
           step="Stage 3"
@@ -1337,7 +1448,7 @@ export function AnalyzeWorkbench({
         </StageCard>
       ) : null}
 
-      {show("entry") ? (
+      {showStages && show("entry") ? (
         <StageCard
           id="stage-entry"
           step="Stage 4"
@@ -1419,7 +1530,7 @@ export function AnalyzeWorkbench({
         </StageCard>
       ) : null}
 
-      {show("exit") ? (
+      {showStages && show("exit") ? (
         <StageCard
           id="stage-exit"
           step="Stage 5"
@@ -1497,7 +1608,7 @@ export function AnalyzeWorkbench({
         </StageCard>
       ) : null}
 
-      {show("budget") ? (
+      {showStages && show("budget") ? (
         <StageCard
           id="stage-budget"
           step="Stage 6"
@@ -1536,7 +1647,7 @@ export function AnalyzeWorkbench({
         </StageCard>
       ) : null}
 
-      {show("risk") ? (
+      {showStages && show("risk") ? (
         <StageCard
           id="stage-risk"
           step="Stage 7"
@@ -1575,7 +1686,7 @@ export function AnalyzeWorkbench({
         </StageCard>
       ) : null}
 
-      {show("timemachine") ? (
+      {showStages && show("timemachine") ? (
         <StageCard
           id="stage-timemachine"
           step="Stage 8"
@@ -1627,7 +1738,7 @@ export function AnalyzeWorkbench({
         </StageCard>
       ) : null}
 
-      {show("alerts") ? (
+      {showStages && show("alerts") ? (
         <StageCard
           id="stage-alerts"
           step="Stage 9"
@@ -1644,7 +1755,7 @@ export function AnalyzeWorkbench({
         </StageCard>
       ) : null}
 
-      {show("congress") ? (
+      {showStages && show("congress") ? (
         <StageCard
           id="stage-congress"
           step="Stage 10"
@@ -1661,7 +1772,7 @@ export function AnalyzeWorkbench({
         </StageCard>
       ) : null}
 
-      {show("tickets") ? (
+      {showStages && show("tickets") ? (
         <StageCard
           id="stage-tickets"
           step="Stage 11"
@@ -1684,7 +1795,7 @@ export function AnalyzeWorkbench({
         </StageCard>
       ) : null}
 
-      {show("broker") ? (
+      {showStages && show("broker") ? (
         <StageCard
           id="stage-broker"
           step="Stage 12"
@@ -1704,7 +1815,7 @@ export function AnalyzeWorkbench({
         </StageCard>
       ) : null}
 
-      {show("mockexec") ? (
+      {showStages && show("mockexec") ? (
         <StageCard
           id="stage-mockexec"
           step="Stage 13"
@@ -1726,16 +1837,15 @@ export function AnalyzeWorkbench({
 
       <BeginnerGuide>
         <p>
-          Follow stages in order. Changing the bound symbol clears later-stage results so stale
-          TSLA plans cannot ride along with NVDA.
+          <strong>Make my plan</strong> runs four steps for you: it checks whether the price reached
+          the <strong>entry</strong>, sets a <strong>stop-loss</strong> and <strong>target</strong>,
+          works out how many <strong>shares</strong> fit your budget, and checks the trade against
+          your <strong>risk limits</strong>.
         </p>
         <p>
-          Offline reel validates against the original Oct 19 2026 TSLA fixture. Live mode calls Yahoo
-          through the unchanged engine — missing bars surface as API errors, not invented prices.
-        </p>
-        <p>
-          Time Machine Monte Carlo and historical counts are shown side-by-side and never merged into
-          a single confidence score.
+          All numbers come from the original engine — nothing is guessed. “Within your limits” only
+          means the trade fits your rules; it is not advice to buy. When you&apos;re happy, go to{" "}
+          <strong>Practice Trades</strong> (step 3).
         </p>
       </BeginnerGuide>
     </div>

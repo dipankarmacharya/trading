@@ -6,6 +6,20 @@ import {
   type UniverseOption,
 } from "@/lib/hooks/useUniverseSymbols";
 
+/** A typed ticker that can be used even when it isn't in the downloaded stock list. */
+function typedTicker(query: string, known: UniverseOption[]): string | null {
+  const q = query.trim().toUpperCase();
+  if (!/^[A-Z][A-Z.-]{0,5}$/.test(q)) return null;
+  return known.some((o) => o.symbol === q) ? null : q;
+}
+
+const TypedOption = ({ symbol, onPick }: { symbol: string; onPick: () => void }) => (
+  <button type="button" role="option" aria-selected={false} className={`${optionBtn} text-accent`} onClick={onPick}>
+    <span className="w-4 shrink-0">+</span>
+    <span>Use “{symbol}”</span>
+  </button>
+);
+
 function normalizeSymbol(raw: string): string {
   return raw.trim().toUpperCase().replace(/[^A-Z0-9.\-]/g, "");
 }
@@ -92,7 +106,7 @@ export function SymbolPicker({
 
   const label =
     current ||
-    (loading ? "Loading…" : !exists || count === 0 ? "No universe yet" : emptyLabel);
+    (loading ? "Loading…" : !exists || count === 0 ? "Choose a stock" : emptyLabel);
 
   return (
     <div ref={rootRef} className={`relative ${className}`}>
@@ -125,12 +139,15 @@ export function SymbolPicker({
               className="field"
               value={query}
               onChange={(e) => setQuery(e.target.value.toUpperCase())}
-              placeholder="Search symbol or name…"
+              placeholder="Type a ticker, e.g. TSLA"
               onKeyDown={(e) => {
                 if (e.key === "Escape") setOpen(false);
-                if (e.key === "Enter" && filtered[0]) {
-                  onChange(filtered[0].symbol);
-                  setOpen(false);
+                if (e.key === "Enter") {
+                  const pick = filtered[0]?.symbol ?? typedTicker(query, all);
+                  if (pick) {
+                    onChange(pick);
+                    setOpen(false);
+                  }
                 }
               }}
             />
@@ -139,6 +156,7 @@ export function SymbolPicker({
             <button
               type="button"
               role="option"
+              aria-selected={!current}
               className={`${optionBtn} text-terminal-muted`}
               onClick={() => {
                 onChange("");
@@ -148,13 +166,24 @@ export function SymbolPicker({
               {emptyLabel}
             </button>
           ) : null}
+          {typedTicker(query, all) ? (
+            <TypedOption
+              symbol={typedTicker(query, all) as string}
+              onPick={() => {
+                onChange(typedTicker(query, all) as string);
+                setOpen(false);
+              }}
+            />
+          ) : null}
           {filtered.length === 0 ? (
-            <div className="px-2.5 py-2 text-[11px] text-terminal-muted">
+            <div className="px-2.5 py-2 text-xs text-terminal-muted">
               {error
                 ? error
                 : loading
-                  ? "Loading universe…"
-                  : "No matches. Refresh stock universe on Scanner if the list is empty."}
+                  ? "Loading stock list…"
+                  : query
+                    ? "Not in the stock list — you can still use the ticker you typed."
+                    : "Type a ticker above (e.g. AAPL, TSLA)."}
             </div>
           ) : (
             filtered.map((o) => (
@@ -233,9 +262,7 @@ export function SymbolMultiPicker({
     <div ref={rootRef} className={`relative space-y-1.5 ${className}`}>
       <div className="flex min-h-[2rem] flex-wrap gap-1 rounded border border-terminal-border bg-[#0a0d11] px-2 py-1.5">
         {selected.length === 0 ? (
-          <span className="font-mono text-[11px] text-terminal-muted/70">
-            All universe (leave empty) — or pick tickers ▾
-          </span>
+          <span className="text-sm text-terminal-muted/70">All stocks — or add some</span>
         ) : (
           selected.map((sym) => (
             <button
@@ -257,9 +284,9 @@ export function SymbolMultiPicker({
             setQuery("");
             setOpen((v) => !v);
           }}
-          className="ml-auto font-mono text-[10px] uppercase tracking-wider text-terminal-muted hover:text-terminal-text disabled:opacity-40"
+          className="ml-auto text-xs font-medium text-accent hover:text-terminal-text disabled:opacity-40"
         >
-          {open ? "Close" : "Add"}
+          {open ? "Done" : "+ Add"}
         </button>
       </div>
       {open ? (
@@ -270,21 +297,37 @@ export function SymbolMultiPicker({
               className="field"
               value={query}
               onChange={(e) => setQuery(e.target.value.toUpperCase())}
-              placeholder="Search symbol or name…"
+              placeholder="Type a ticker, e.g. TSLA"
               onKeyDown={(e) => {
                 if (e.key === "Escape") setOpen(false);
+                if (e.key === "Enter") {
+                  const pick = filtered[0]?.symbol ?? typedTicker(query, all);
+                  if (pick) {
+                    toggle(pick);
+                    setQuery("");
+                  }
+                }
               }}
             />
           </div>
+          {typedTicker(query, all) ? (
+            <TypedOption
+              symbol={typedTicker(query, all) as string}
+              onPick={() => {
+                toggle(typedTicker(query, all) as string);
+                setQuery("");
+              }}
+            />
+          ) : null}
           {filtered.length === 0 ? (
-            <div className="px-2.5 py-2 text-[11px] text-terminal-muted">
+            <div className="px-2.5 py-2 text-xs text-terminal-muted">
               {error
                 ? error
                 : loading
-                  ? "Loading universe…"
+                  ? "Loading stock list…"
                   : !exists || count === 0
-                    ? "Universe empty — use Refresh stock universe first."
-                    : "No matches."}
+                    ? "Stock list not downloaded yet — type a ticker, or press “Update stock list”."
+                    : "Not in the stock list — you can still use the ticker you typed."}
             </div>
           ) : (
             filtered.map((o) => {

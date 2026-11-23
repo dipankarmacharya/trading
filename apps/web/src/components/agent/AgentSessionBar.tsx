@@ -37,57 +37,40 @@ export function AgentSessionBar({
   onNewChat: () => void;
   onOpenConversation: (sessionId: string) => void;
 }) {
+  const engine =
+    provider?.provider === "openai"
+      ? `AI model${provider.model ? ` (${provider.model})` : ""}`
+      : "Built-in rules (free, no AI costs)";
   return (
-    <div className="flex flex-col gap-3 rounded border border-terminal-border bg-terminal-panel px-3 py-3 sm:flex-row sm:items-center sm:justify-between">
-      <div className="min-w-0 space-y-1">
+    <div className="flex flex-col gap-3 rounded-xl border border-terminal-border bg-terminal-panel/70 px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
+      <div className="min-w-0 space-y-1.5">
         <div className="flex flex-wrap items-center gap-2">
-          <StatusBadge tone="pass">Research only</StatusBadge>
           <StatusBadge tone={mode === "offline_fixture" ? "wait" : "neutral"}>
             {modeLabel(mode)}
           </StatusBadge>
-          {boundSymbol ? (
-            <StatusBadge tone="neutral">Symbol {boundSymbol}</StatusBadge>
-          ) : (
-            <StatusBadge tone="muted">No symbol bound</StatusBadge>
-          )}
+          {boundSymbol ? <StatusBadge tone="neutral">{`Talking about ${boundSymbol}`}</StatusBadge> : null}
           {researchSaved ? (
-            <StatusBadge tone="pass">Saved research</StatusBadge>
-          ) : (
-            <StatusBadge tone="muted">No saved research</StatusBadge>
-          )}
-          {restored ? (
-            <StatusBadge tone="wait">Restored · not live</StatusBadge>
-          ) : null}
-          {connectionLabel ? (
-            <StatusBadge tone="neutral">{connectionLabel}</StatusBadge>
-          ) : null}
-          {provider?.provider ? (
-            <StatusBadge
-              tone={
-                provider.provider === "openai" && provider.available
-                  ? "pass"
-                  : provider.available === false
-                    ? "wait"
-                    : "muted"
-              }
-              title={provider.note || undefined}
-            >
-              {provider.provider === "openai" ? "OpenAI" : provider.provider}
-              {provider.model ? ` · ${provider.model}` : ""}
-              {provider.api ? ` · ${provider.api}` : ""}
+            <StatusBadge tone="pass" title="Follow-up questions can reuse earlier results in this chat">
+              Remembers earlier results
             </StatusBadge>
           ) : null}
+          {restored ? (
+            <StatusBadge tone="wait" title="This chat was reopened — its results are from earlier, not live">
+              Earlier chat
+            </StatusBadge>
+          ) : null}
+          {connectionLabel ? <StatusBadge tone="neutral">{connectionLabel}</StatusBadge> : null}
         </div>
-        <p className="truncate font-mono text-[10px] text-terminal-muted">
-          Chat {sessionId || "—"} · Approve / submit / fills stay blocked
-          {provider?.has_api_key != null
-            ? ` · credentials=${provider.has_api_key ? "configured" : "missing"}`
-            : ""}
+        <p
+          className="text-xs text-terminal-muted"
+          title={`${sessionId ? `Chat ${sessionId}` : ""}${provider?.note ? ` · ${provider.note}` : ""}`}
+        >
+          Answers come from the real tools · {engine} · it can&apos;t place orders
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <label className="flex items-center gap-1.5 font-mono text-[10px] text-terminal-muted">
-          Chats
+        <label className="flex items-center gap-1.5 text-xs text-terminal-muted">
+          Chat
           <select
             className="field max-w-[14rem]"
             value={sessionId || ""}
@@ -105,12 +88,12 @@ export function AgentSessionBar({
             ) : null}
             {conversations.map((c) => (
               <option key={c.session_id} value={c.session_id}>
-                {(c.title || "Research chat").slice(0, 42)}
+                {(c.title || "New chat").slice(0, 42)}
               </option>
             ))}
           </select>
         </label>
-        <label className="flex items-center gap-1.5 font-mono text-[10px] text-terminal-muted">
+        <label className="flex items-center gap-1.5 text-xs text-terminal-muted">
           Data
           <select
             className="field max-w-[15rem]"
@@ -125,7 +108,7 @@ export function AgentSessionBar({
         </label>
         <button
           type="button"
-          className="rounded border border-terminal-border px-2.5 py-1.5 text-xs text-terminal-muted hover:text-terminal-text disabled:opacity-50"
+          className="btn-secondary px-3 py-1.5 text-xs"
           disabled={busy}
           onClick={onNewChat}
         >
@@ -133,19 +116,20 @@ export function AgentSessionBar({
         </button>
         <button
           type="button"
-          className="rounded border border-terminal-border px-2.5 py-1.5 text-xs text-terminal-muted hover:text-terminal-text disabled:opacity-50"
+          className="rounded-md px-2 py-1.5 text-xs text-terminal-muted hover:text-terminal-text disabled:opacity-50"
           disabled={busy}
           onClick={onRetrySession}
+          title="Use this if the assistant stops responding"
         >
           Reconnect
         </button>
         <button
           type="button"
-          className="rounded border border-terminal-wait/40 bg-terminal-wait/10 px-2.5 py-1.5 text-xs text-terminal-wait hover:bg-terminal-wait/20 disabled:opacity-50"
+          className="rounded-md px-2 py-1.5 text-xs text-terminal-muted hover:text-terminal-block disabled:opacity-50"
           disabled={busy || !sessionId}
           onClick={onReset}
         >
-          Reset chat
+          Clear chat
         </button>
       </div>
     </div>
