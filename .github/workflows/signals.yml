@@ -6,6 +6,7 @@ on:
     - cron: '5 4 * * 1-5'   # 06:05 broker time in US winter  (~9:50am Nepal)
     - cron: '0 2 * * 6'     # Saturday: Turnaround Tuesday check (~7:45am Nepal)
     - cron: '0 15 * * 2'    # Tuesday: reminder to sell at the close (~8:45pm Nepal)
+    - cron: '30 1 * * 2-6'  # Tue-Sat: RSI(2) pullback check after the US close (~7:15am Nepal)
   workflow_dispatch:         # "Run workflow" button = send a test message now
 
 jobs:

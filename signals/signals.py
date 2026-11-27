@@ -6,6 +6,11 @@
 2. Turnaround Tuesday (Saturday check, Tuesday reminder)
    If Friday's close is below the 25-day SMA: buy Monday open, sell Tuesday close.
 
+3. RSI(2) pullback on the Nasdaq 100 and S&P 500 (checked every weekday morning, Nepal time)
+   Buy at the next US open when RSI(2) < 10 and the close is above the 200-day EMA.
+   Stop loss 5% below entry. Take profit = the close at which RSI(2) would cross 50
+   (moves each day, the bot sends the new level). Exit at the close after 10 days if neither hits.
+
 Broker time = New York time + 7h (GMT+2 winter / GMT+3 summer, standard for MT brokers).
 Data: Yahoo Finance via yfinance (free, can occasionally fail or differ slightly from your broker).
 """
@@ -145,6 +150,133 @@ def tt_message(now_utc: datetime, reminder: bool, test: bool = False) -> str | N
     return f"{'[TEST] ' if test else ''}{head}\n\n" + "\n".join(lines)
 
 
+# ---------------------------------------------------------------- RSI(2) pullback
+RSI2_SYMBOLS = {"Nasdaq 100": "^NDX", "S&P 500": "^GSPC"}
+RSI2_ENTRY = 10          # buy when RSI(2) is below this
+RSI2_EMA = 200           # only when the close is above this EMA
+RSI2_STOP_PCT = 5.0
+RSI2_MAX_DAYS = 10
+
+
+def rsi2_state(df: pd.DataFrame) -> dict:
+    """Replay the strategy over daily bars and return where things stand after the last bar.
+
+    df: completed daily bars with Open/High/Low/Close. No memory needed between runs:
+    the position is worked out from price history every time.
+    """
+    c = df["Close"]
+    d = c.diff()
+    au = d.clip(lower=0).ewm(alpha=0.5, adjust=False).mean()
+    ad = (-d.clip(upper=0)).ewm(alpha=0.5, adjust=False).mean()
+    rsi = 100 - 100 / (1 + au / ad)
+    ema = c.ewm(span=RSI2_EMA, adjust=False).mean()
+    tp = c + (ad - au).clip(lower=0)            # close needed next day for RSI(2) > 50
+    sig = (rsi < RSI2_ENTRY) & (c > ema)
+    O, H, L, C = (df[k].values for k in ("Open", "High", "Low", "Close"))
+    n, i = len(df), RSI2_EMA
+    last = None
+    while i < n:
+        if not sig.iloc[i]:
+            i += 1
+            continue
+        if i == n - 1:                          # signal on the last bar: buy at the next open
+            return dict(state="new", signal_day=df.index[i], close=C[i], rsi=rsi.iloc[i],
+                        ema=ema.iloc[i], tp=tp.iloc[i])
+        e = O[i + 1]
+        stop = e * (1 - RSI2_STOP_PCT / 100)
+        j = i + 1
+        while True:
+            day_no = j - i
+            if L[j] <= stop:
+                last = dict(how="stop loss", px=min(O[j], stop))
+                break
+            x = tp.iloc[j - 1]
+            if H[j] >= x and (j > i + 1 or x > e):
+                last = dict(how="exit level (take profit)", px=max(O[j], x) if j > i + 1 else x)
+                break
+            if day_no >= RSI2_MAX_DAYS:
+                last = dict(how=f"{RSI2_MAX_DAYS}-day time exit", px=C[j])
+                break
+            if j == n - 1:                      # still open after the last completed bar
+                return dict(state="open", entry_day=df.index[i + 1], entry=e, stop=stop,
+                            tp=tp.iloc[j], day_no=day_no, close=C[j])
+            j += 1
+        last.update(entry_day=df.index[i + 1], entry=e, exit_day=df.index[j])
+        i = j + 1
+    if last and last["exit_day"] == df.index[-1]:
+        return dict(state="closed", **last)
+    return dict(state="flat", rsi=rsi.iloc[-1], close=C[-1], ema=ema.iloc[-1])
+
+
+def us_open_npt(day: pd.Timestamp) -> str:
+    t = pd.Timestamp(f"{day:%Y-%m-%d} 09:30").tz_localize(NY).tz_convert(NPT)
+    return t.strftime("%a %-I:%M%p").replace("AM", "am").replace("PM", "pm")
+
+
+def next_session(after: pd.Timestamp) -> pd.Timestamp:
+    d = after + pd.Timedelta(days=1)
+    while d.dayofweek >= 5:
+        d += pd.Timedelta(days=1)
+    return d
+
+
+def completed_daily(symbol: str, now_utc: datetime) -> pd.DataFrame:
+    df = fetch(symbol, "2y", "1d")
+    df.index = df.index.tz_localize(None) if df.index.tz is not None else df.index
+    ny_now = pd.Timestamp(now_utc).tz_convert(NY).tz_localize(None)
+    if ny_now.hour < 17:                         # drop today's bar if the session isn't finished
+        df = df[df.index.normalize() < ny_now.normalize()]
+    return df.dropna(subset=["Open", "High", "Low", "Close"])
+
+
+def rsi2_message(now_utc: datetime, test: bool = False) -> str | None:
+    lines, anything = [], False
+    for name, sym in RSI2_SYMBOLS.items():
+        try:
+            df = completed_daily(sym, now_utc)
+            s = rsi2_state(df)
+        except Exception as e:
+            lines.append(f"{name}: couldn't get data ({e}). Check RSI(2) by hand.")
+            anything = True
+            continue
+        last_day = df.index[-1].normalize()
+        if s["state"] == "new":
+            anything = True
+            day = next_session(last_day)
+            lines.append(
+                f"{name}: BUY at the open, {us_open_npt(day)} Nepal time.\n"
+                f"  RSI(2) {s['rsi']:.1f} < {RSI2_ENTRY}, close {s['close']:,.1f} above EMA{RSI2_EMA} {s['ema']:,.1f}.\n"
+                f"  Stop loss: {RSI2_STOP_PCT:.0f}% below your fill (~{s['close'] * (1 - RSI2_STOP_PCT / 100):,.0f}).\n"
+                f"  Take profit (exit level): {s['tp']:,.1f}. It moves: I'll send a new level each morning while you're in.")
+            if ACCOUNT_SIZE > 0:
+                notional = ACCOUNT_SIZE * RISK_PCT / RSI2_STOP_PCT
+                lines.append(f"  Position size for {RISK_PCT}% risk: about ${notional:,.0f} of the index.")
+        elif s["state"] == "open":
+            anything = True
+            day = next_session(last_day)
+            if s["tp"] <= s["close"]:
+                lines.append(
+                    f"{name}: CLOSE at the open, {us_open_npt(day)} Nepal time. "
+                    f"The exit level {s['tp']:,.1f} is already below the price.")
+                continue
+            lines.append(
+                f"{name}: HOLD (day {s['day_no']} of {RSI2_MAX_DAYS}, bought {s['entry_day']:%a %d %b} ~{s['entry']:,.1f}).\n"
+                f"  Move take profit to {s['tp']:,.1f}. Stop loss stays at {s['stop']:,.1f}.")
+            if s["day_no"] == RSI2_MAX_DAYS - 1:
+                lines.append("  If neither hits today, close at the US close tonight (last day).")
+        elif s["state"] == "closed":
+            anything = True
+            pct = (s["px"] / s["entry"] - 1) * 100
+            lines.append(f"{name}: trade closed yesterday by {s['how']} ({pct:+.2f}%). "
+                         f"If yours is still open, close it.")
+        else:
+            lines.append(f"{name}: no trade (RSI(2) {s['rsi']:.1f}, "
+                         f"{'above' if s['close'] > s['ema'] else 'below'} EMA{RSI2_EMA}).")
+    if not anything and not test:
+        return None                               # quiet days: no message
+    return f"{'[TEST] ' if test else ''}RSI(2) pullback, Nasdaq 100 / S&P 500\n\n" + "\n".join(lines)
+
+
 # ---------------------------------------------------------------- main
 def main() -> None:
     now = datetime.now(timezone.utc)
@@ -152,8 +284,10 @@ def main() -> None:
     bnow = broker_now(now)
     jobs = []
     if test:
-        jobs = ["usdjpy", "tt"]
+        jobs = ["usdjpy", "tt", "rsi2"]
     else:
+        if now.weekday() in (1, 2, 3, 4, 5) and now.hour == 1:
+            jobs.append("rsi2")
         if bnow.dayofweek <= 4 and bnow.hour == 6:
             jobs.append("usdjpy")
         if now.weekday() == 5:
@@ -167,6 +301,10 @@ def main() -> None:
         try:
             if job == "usdjpy":
                 send(usdjpy_message(now, test))
+            elif job == "rsi2":
+                msg = rsi2_message(now, test)
+                if msg:
+                    send(msg)
             else:
                 msg = tt_message(now, reminder=(job == "tt_reminder"), test=test)
                 if msg:

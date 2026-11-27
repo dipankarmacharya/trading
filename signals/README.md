@@ -7,6 +7,14 @@ Runs free on GitHub Actions. Your computer can be off.
 | Weekdays ~9:50am (winter) / ~8:50am (summer) | USDJPY buy-stop and sell-stop levels for the day |
 | Saturday ~7:45am | Turnaround Tuesday check for the Dow and Nasdaq |
 | Tuesday ~8:45pm | Reminder to sell, only if there was a signal |
+| Tue–Sat ~7:15am | RSI(2) pullback on the Nasdaq 100 and S&P 500: buy signal, daily hold/take-profit update, or exit notice. No message on quiet days. |
+
+### RSI(2) pullback rules
+- **Buy** at the next US open (~8:15pm Nepal in winter, ~7:15pm in summer) when RSI(2) closes below 10 and the index is above its 200-day EMA.
+- **Stop loss** 5% below your fill.
+- **Take profit** = the price where RSI(2) would cross back above 50. It moves every day, so update it from each morning's message. If it's already below the price, the message says close at the open.
+- **Time exit**: close at the US close on day 10 if neither has hit.
+- Backtest (SPY daily, 2008–2021, these exact rules): about 8–9 trades a year, 78% winners, profit factor 1.75, holding about 2 days, profitable in 11 of 13 years.
 
 GitHub can start scheduled runs 5–30 minutes late. If market data fails, you get a "check by hand" message.
 
