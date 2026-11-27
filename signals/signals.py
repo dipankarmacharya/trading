@@ -31,6 +31,26 @@ TT_SYMBOLS = {"Dow 30": "^DJI", "Nasdaq 100": "^NDX"}
 SMA_LEN = 25
 EMERGENCY_STOP_PCT = 5.0
 
+# What each market is called on your MT5 (Elev8). Change the right side if your symbol differs.
+MT5_NAME = {
+    "USDJPY": "USDJPY",
+    "Dow 30": "US30",
+    "Nasdaq 100": "NAS100",
+    "S&P 500": "US500",
+}
+
+
+def label(name: str) -> str:
+    """'Nasdaq 100' -> 'NAS100 (Nasdaq 100)'."""
+    mt5 = MT5_NAME.get(name, name)
+    return mt5 if mt5 == name else f"{mt5} ({name})"
+
+
+def header(strategy: str, names, test: bool) -> str:
+    assets = ", ".join(MT5_NAME.get(n, n) for n in names)
+    return f"{'[TEST] ' if test else ''}{strategy}\nTrade on MT5: {assets}\n"
+
+
 ACCOUNT_SIZE = float(os.environ.get("ACCOUNT_SIZE") or 0)   # optional, in USD
 RISK_PCT = float(os.environ.get("RISK_PCT") or 1.0)
 
@@ -87,7 +107,7 @@ def usdjpy_message(now_utc: datetime, test: bool = False) -> str:
     pips = (hi - lo) * 100
     close_t = broker_to_npt(day + pd.Timedelta(hours=18))
     lines = [
-        f"{'[TEST] ' if test else ''}USDJPY morning breakout, {day:%a %d %b}",
+        header(f"USDJPY morning breakout, {day:%a %d %b}", ["USDJPY"], test),
         f"Range 03:00-06:00 broker time: {pips:.1f} pips",
         "",
         f"BUY STOP  {hi:.3f}  (stop loss {lo:.3f})",
@@ -124,30 +144,30 @@ def tt_message(now_utc: datetime, reminder: bool, test: bool = False) -> str | N
         try:
             res = tt_signal(fetch(sym, "6mo", "1d"), today, max_age_days=6)
         except Exception as e:
-            lines.append(f"{name}: couldn't get data ({e}). Check the chart by hand.")
+            lines.append(f"{label(name)}: couldn't get data ({e}). Check the chart by hand.")
             continue
         if res is None:
-            lines.append(f"{name}: no Friday close found this week (holiday?). No trade.")
+            lines.append(f"{label(name)}: no Friday close found this week (holiday?). No trade.")
             continue
         fri, close, sma = res
         if close < sma:
             any_signal = True
             stop = close * (1 - EMERGENCY_STOP_PCT / 100)
             if reminder:
-                lines.append(f"{name}: you should be in a trade. SELL at Tuesday's close "
+                lines.append(f"{label(name)}: you should be in a trade. SELL at Tuesday's close "
                              f"(US close is ~2:45am Wednesday Nepal time in winter, ~1:45am in summer).")
             else:
-                lines.append(f"{name}: BUY at Monday's open. Friday close {close:,.1f} < SMA{SMA_LEN} {sma:,.1f}. "
+                lines.append(f"{label(name)}: BUY at Monday's open. Friday close {close:,.1f} < SMA{SMA_LEN} {sma:,.1f}. "
                              f"Emergency stop ~{EMERGENCY_STOP_PCT:.0f}% below entry (index level ~{stop:,.0f}).")
         else:
-            lines.append(f"{name}: no trade (Friday close {close:,.1f} >= SMA{SMA_LEN} {sma:,.1f}).")
+            lines.append(f"{label(name)}: no trade (Friday close {close:,.1f} >= SMA{SMA_LEN} {sma:,.1f}).")
     if reminder and not any_signal and not test:
         return None                                       # nothing to remind about
     head = "Turnaround Tuesday reminder" if reminder else "Turnaround Tuesday weekly check"
     if not reminder and any_signal:
         lines.append("Market reopens about 3:45am Monday Nepal time; buy as soon as you can after that. "
                      "Sell Tuesday at the close.")
-    return f"{'[TEST] ' if test else ''}{head}\n\n" + "\n".join(lines)
+    return header(head, TT_SYMBOLS, test) + "\n" + "\n".join(lines)
 
 
 # ---------------------------------------------------------------- RSI(2) pullback
@@ -236,7 +256,7 @@ def rsi2_message(now_utc: datetime, test: bool = False) -> str | None:
             df = completed_daily(sym, now_utc)
             s = rsi2_state(df)
         except Exception as e:
-            lines.append(f"{name}: couldn't get data ({e}). Check RSI(2) by hand.")
+            lines.append(f"{label(name)}: couldn't get data ({e}). Check RSI(2) by hand.")
             anything = True
             continue
         last_day = df.index[-1].normalize()
@@ -244,10 +264,10 @@ def rsi2_message(now_utc: datetime, test: bool = False) -> str | None:
             anything = True
             day = next_session(last_day)
             lines.append(
-                f"{name}: BUY at the open, {us_open_npt(day)} Nepal time.\n"
+                f"{label(name)}: BUY at the open, {us_open_npt(day)} Nepal time.\n"
                 f"  RSI(2) {s['rsi']:.1f} < {RSI2_ENTRY}, close {s['close']:,.1f} above EMA{RSI2_EMA} {s['ema']:,.1f}.\n"
-                f"  Stop loss: {RSI2_STOP_PCT:.0f}% below your fill (~{s['close'] * (1 - RSI2_STOP_PCT / 100):,.0f}).\n"
-                f"  Take profit (exit level): {s['tp']:,.1f}. It moves: I'll send a new level each morning while you're in.")
+                f"  Stop loss: {RSI2_STOP_PCT:.0f}% below your fill price.\n"
+                f"  Take profit: {(s['tp'] / s['close'] - 1) * 100:+.2f}% from yesterday's close (index {s['tp']:,.1f}). It moves: I'll send a new level each morning while you're in.")
             if ACCOUNT_SIZE > 0:
                 notional = ACCOUNT_SIZE * RISK_PCT / RSI2_STOP_PCT
                 lines.append(f"  Position size for {RISK_PCT}% risk: about ${notional:,.0f} of the index.")
@@ -256,25 +276,28 @@ def rsi2_message(now_utc: datetime, test: bool = False) -> str | None:
             day = next_session(last_day)
             if s["tp"] <= s["close"]:
                 lines.append(
-                    f"{name}: CLOSE at the open, {us_open_npt(day)} Nepal time. "
+                    f"{label(name)}: CLOSE at the open, {us_open_npt(day)} Nepal time. "
                     f"The exit level {s['tp']:,.1f} is already below the price.")
                 continue
             lines.append(
-                f"{name}: HOLD (day {s['day_no']} of {RSI2_MAX_DAYS}, bought {s['entry_day']:%a %d %b} ~{s['entry']:,.1f}).\n"
-                f"  Move take profit to {s['tp']:,.1f}. Stop loss stays at {s['stop']:,.1f}.")
+                f"{label(name)}: HOLD (day {s['day_no']} of {RSI2_MAX_DAYS}, bought {s['entry_day']:%a %d %b} ~{s['entry']:,.1f}).\n"
+                f"  Move take profit to {(s['tp'] / s['close'] - 1) * 100:+.2f}% from yesterday's close (index {s['tp']:,.1f}).\n"
+                f"  Stop loss stays at {RSI2_STOP_PCT:.0f}% below your fill.")
             if s["day_no"] == RSI2_MAX_DAYS - 1:
                 lines.append("  If neither hits today, close at the US close tonight (last day).")
         elif s["state"] == "closed":
             anything = True
             pct = (s["px"] / s["entry"] - 1) * 100
-            lines.append(f"{name}: trade closed yesterday by {s['how']} ({pct:+.2f}%). "
+            lines.append(f"{label(name)}: trade closed yesterday by {s['how']} ({pct:+.2f}%). "
                          f"If yours is still open, close it.")
         else:
-            lines.append(f"{name}: no trade (RSI(2) {s['rsi']:.1f}, "
+            lines.append(f"{label(name)}: no trade (RSI(2) {s['rsi']:.1f}, "
                          f"{'above' if s['close'] > s['ema'] else 'below'} EMA{RSI2_EMA}).")
     if not anything and not test:
         return None                               # quiet days: no message
-    return f"{'[TEST] ' if test else ''}RSI(2) pullback, Nasdaq 100 / S&P 500\n\n" + "\n".join(lines)
+    return header("RSI(2) pullback", RSI2_SYMBOLS, test) + "\n" + "\n".join(lines) + (
+        "\n\nLevels are from the cash index (Yahoo). Your MT5 price can be a bit different, "
+        "so use the % distances on your own price.")
 
 
 # ---------------------------------------------------------------- main
