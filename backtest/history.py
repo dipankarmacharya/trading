@@ -22,7 +22,7 @@ def ev(strategy, market, day, action, detail=""):
 
 
 W = 520
-START = "2024-11-01"
+START = str((pd.Timestamp.utcnow() - pd.Timedelta(days=760)).date())
 data = {s: get(s) for s in ("^GSPC", "^NDX", "^DJI")}
 
 for strat, syms, fn, mapping in (
@@ -61,7 +61,7 @@ for mkt, sym in {"US30": "^DJI", "NAS100": "^NDX"}.items():
     out["state"][f"Turnaround Tuesday|{mkt}"] = {"state": "signal" if d.Close[t] < sma[t] else "flat",
                                                  "asof": str(t.date())}
 
-for mkt, sym in {"US500": "^GSPC", "NAS100": "^NDX"}.items():
+for mkt, sym in ({"US500": "^GSPC", "NAS100": "^NDX"} if hasattr(S, "drop_signals") else {}).items():
     d = data[sym]
     sig = S.drop_signals(d)
     for t in sig[sig & (sig.index >= START)].index:
