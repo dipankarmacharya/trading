@@ -11,6 +11,7 @@ Runs free on GitHub Actions. Your computer can be off.
 
 | Tue–Sat ~7:15am | Keltner (Kevin Davey S&P algo) on US500: buy/short signal, hold, close or stop notice. No message on quiet days. |
 | Tue–Sat ~7:15am | Turn of the Month on US500: buy, hold, close or stop notice. No message on quiet days. |
+| Tue–Sat ~7:15am | Sharp drop (1-day trade) on US500 and NAS100: BUY at tonight's open and SELL at the next open, or a SELL reminder. No message on quiet days. |
 | Every day ~6:07am | Bitcoin trend on BTCUSD: BUY or CLOSE when the trend flips (about 9 times a year), plus a one-time reminder the next day. |
 
 ### Keltner rules (US500 only)
@@ -20,6 +21,12 @@ Runs free on GitHub Actions. Your computer can be off.
 - **Stop loss**: longs 4 × ATR(14), shorts 1 × ATR(14). The message gives it as a % of price.
 - **Exit** at the next open when the stochastic goes above 70 (long) or below 30 (short). The bot tells you.
 - Backtest (SPY daily, 2008–2021): about 25 trades a year, ~63% winners, profit factor 1.4; all 48 parameter combinations tested were profitable. Doesn't work on gold, EURUSD or BTC.
+
+### Sharp drop rules (US500 and NAS100, 1-day trade)
+- Signal when the US close is more than 2.5 x the 25-day average daily range (high − low) below the 10-day high, and the close is in the bottom 30% of the day's range.
+- Buy at the next US open (~8:15pm Nepal in winter), sell at the following open. If a new signal comes while holding, hold one more day.
+- No stop. Worst single trade since 2008 was about −9% (S&P) / −11% (Nasdaq) in crash gaps, so size moderately.
+- Backtest 2008–Nov 2026, open to open with costs: ~25 trades a year per index, PF ~1.5 both before and after 2022, all 27 nearby settings profitable; last 12 months about +9–10% per index. About 70% of signals come on days RSI(2) doesn't trigger.
 
 ### Bitcoin trend rules (BTCUSD, long only)
 - Hold while the daily close (00:00 UTC = 5:45am Nepal) is above the 50-day average. Go to cash when it closes below. Never short.
