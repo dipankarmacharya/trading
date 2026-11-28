@@ -303,7 +303,9 @@ def rsi2_message(now_utc: datetime, test: bool = False) -> str | None:
 # ---------------------------------------------------------------- main
 def main() -> None:
     now = datetime.now(timezone.utc)
-    test = os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch" or "--test" in sys.argv
+    # Manual "Run workflow" = test messages. An external scheduler can send mode=auto to act like a scheduled run.
+    manual = os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+    test = (manual and os.environ.get("SIGNAL_MODE", "test") != "auto") or "--test" in sys.argv
     bnow = broker_now(now)
     jobs = []
     if test:
@@ -313,7 +315,7 @@ def main() -> None:
             jobs.append("rsi2")
         if bnow.dayofweek <= 4 and bnow.hour == 6:
             jobs.append("usdjpy")
-        if now.weekday() == 5:
+        if now.weekday() == 5 and now.hour == 2:          # only the 02:xx run (01:30 run is RSI(2))
             jobs.append("tt")
         if now.weekday() == 1 and now.hour >= 12:
             jobs.append("tt_reminder")
