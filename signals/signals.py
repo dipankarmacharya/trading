@@ -300,6 +300,104 @@ def rsi2_message(now_utc: datetime, test: bool = False) -> str | None:
         "so use the % distances on your own price.")
 
 
+# ---------------------------------------------------------------- Keltner (Kevin Davey ES algo)
+KELT_SYMBOL = ("S&P 500", "^GSPC")
+KELT_LONG_LOOKBACK = 100     # long only if close > close 100 days ago
+KELT_SHORT_LOOKBACK = 50     # short only if close < close 50 days ago
+KELT_T = 30                  # buy when Keltner stochastic < 30, short when > 70
+KELT_STOP_ATR = {1: 4.0, -1: 1.0}
+
+
+def keltner_state(df: pd.DataFrame) -> dict:
+    """Replay the strategy over completed daily bars; return where things stand after the last bar."""
+    o, h, l, c = (df[k].values for k in ("Open", "High", "Low", "Close"))
+    pc = pd.Series(c).shift(1).values
+    tr = pd.Series(h - l).combine(pd.Series(abs(h - pc)), max).combine(pd.Series(abs(l - pc)), max).values
+    atr5 = pd.Series(tr).rolling(5).mean().values
+    atr14 = pd.Series(tr).rolling(14).mean().values
+    mid = pd.Series(c).rolling(5).mean().values
+    up, lo = mid + 0.5 * atr5, mid - 0.5 * atr5
+    ks = 100 * (c - lo) / (up - lo)
+    n, T = len(c), KELT_T
+    pos, i = 0, max(KELT_LONG_LOOKBACK, KELT_SHORT_LOOKBACK, 20)
+    entry = stop = None
+    entry_day = None
+    last_exit = None
+    while i < n:
+        if pos == 0:
+            sig = 0
+            if c[i] > c[i - KELT_LONG_LOOKBACK] and ks[i] < T:
+                sig = 1
+            elif c[i] < c[i - KELT_SHORT_LOOKBACK] and ks[i] > 100 - T:
+                sig = -1
+            if sig:
+                if i == n - 1:
+                    return dict(state="new", side=sig, close=c[i], ks=ks[i], atr=atr14[i],
+                                stop_dist=KELT_STOP_ATR[sig] * atr14[i])
+                pos, entry, entry_day = sig, o[i + 1], df.index[i + 1]
+                stop = entry - sig * KELT_STOP_ATR[sig] * atr14[i]
+            i += 1
+            continue
+        # in a trade during bar i
+        if (pos == 1 and l[i] <= stop) or (pos == -1 and h[i] >= stop):
+            px = min(o[i], stop) if pos == 1 else max(o[i], stop)
+            last_exit = dict(how="stop loss", px=px, entry=entry, side=pos, day=df.index[i])
+            pos = 0
+            i += 1
+            continue
+        if (pos == 1 and ks[i] > 100 - T) or (pos == -1 and ks[i] < T):
+            if i == n - 1:
+                return dict(state="exit", side=pos, entry=entry, entry_day=entry_day, close=c[i])
+            last_exit = dict(how="exit signal", px=o[i + 1], entry=entry, side=pos, day=df.index[i + 1])
+            pos = 0
+            i += 2          # out at the next open; no new entry that bar
+            continue
+        if i == n - 1:
+            return dict(state="open", side=pos, entry=entry, entry_day=entry_day, stop=stop,
+                        close=c[i], ks=ks[i])
+        i += 1
+    if last_exit and last_exit["day"] == df.index[-1] and last_exit["how"] == "stop loss":
+        return dict(state="stopped", **last_exit)
+    return dict(state="flat", ks=ks[-1])
+
+
+def keltner_message(now_utc: datetime, test: bool = False) -> str | None:
+    name, sym = KELT_SYMBOL
+    lab = label(name)
+    try:
+        df = completed_daily(sym, now_utc)
+        s = keltner_state(df)
+    except Exception as e:
+        return header("Keltner (Kevin Davey S&P algo)", [name], test) + \
+            f"\n{lab}: couldn't get data ({e}). Check by hand."
+    day = us_open_npt(next_session(df.index[-1].normalize()))
+    word = {1: "BUY", -1: "SELL (short)"}
+    if s["state"] == "new":
+        pct = s["stop_dist"] / s["close"] * 100
+        body = (f"{lab}: {word[s['side']]} at the open, {day} Nepal time.\n"
+                f"  Keltner stochastic {s['ks']:.0f} ({'below' if s['side'] == 1 else 'above'} "
+                f"{KELT_T if s['side'] == 1 else 100 - KELT_T}).\n"
+                f"  Stop loss: {pct:.2f}% {'below' if s['side'] == 1 else 'above'} your fill "
+                f"({KELT_STOP_ATR[s['side']]:.0f}x ATR, about {s['stop_dist']:,.0f} index points).\n"
+                f"  No fixed take profit: I'll tell you when to close.")
+    elif s["state"] == "open":
+        dist = abs(s["close"] - s["stop"]) / s["close"] * 100
+        body = (f"{lab}: HOLD your {'long' if s['side'] == 1 else 'short'} "
+                f"(opened {s['entry_day']:%a %d %b} ~{s['entry']:,.1f}). "
+                f"Stop stays where you set it (now {dist:.2f}% away on the index).")
+    elif s["state"] == "exit":
+        body = f"{lab}: CLOSE your {'long' if s['side'] == 1 else 'short'} at the open, {day} Nepal time."
+    elif s["state"] == "stopped":
+        pct = s["side"] * (s["px"] / s["entry"] - 1) * 100
+        body = f"{lab}: trade hit its stop loss yesterday ({pct:+.2f}%). If yours is still open, close it."
+    else:
+        if not test:
+            return None
+        body = f"{lab}: no trade (Keltner stochastic {s['ks']:.0f})."
+    return header("Keltner (Kevin Davey S&P algo)", [name], test) + "\n" + body + \
+        "\n\nLevels are from the cash index (Yahoo). Use the % on your own MT5 price."
+
+
 # ---------------------------------------------------------------- main
 def main() -> None:
     now = datetime.now(timezone.utc)
@@ -309,10 +407,11 @@ def main() -> None:
     bnow = broker_now(now)
     jobs = []
     if test:
-        jobs = ["usdjpy", "tt", "rsi2"]
+        jobs = ["usdjpy", "tt", "rsi2", "keltner"]
     else:
         if now.weekday() in (1, 2, 3, 4, 5) and now.hour == 1:
             jobs.append("rsi2")
+            jobs.append("keltner")
         if bnow.dayofweek <= 4 and bnow.hour == 6:
             jobs.append("usdjpy")
         if now.weekday() == 5 and now.hour == 2:          # only the 02:xx run (01:30 run is RSI(2))
@@ -326,8 +425,8 @@ def main() -> None:
         try:
             if job == "usdjpy":
                 send(usdjpy_message(now, test))
-            elif job == "rsi2":
-                msg = rsi2_message(now, test)
+            elif job in ("rsi2", "keltner"):
+                msg = (rsi2_message if job == "rsi2" else keltner_message)(now, test)
                 if msg:
                     send(msg)
             else:
