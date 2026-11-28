@@ -10,6 +10,7 @@ Runs free on GitHub Actions. Your computer can be off.
 | Tue–Sat ~7:15am | RSI(2) pullback on the Nasdaq 100 and S&P 500: buy signal, daily hold/take-profit update, or exit notice. No message on quiet days. |
 
 | Tue–Sat ~7:15am | Keltner (Kevin Davey S&P algo) on US500: buy/short signal, hold, close or stop notice. No message on quiet days. |
+| Tue–Sat ~7:15am | Keltner DAX (long only) on GER40: buy, hold, close or stop notice. Trade at the DAX open (~1:45pm Nepal in winter, ~12:45pm in summer). No message on quiet days. |
 | Tue–Sat ~7:15am | Turn of the Month on US500: buy, hold, close or stop notice. No message on quiet days. |
 | Tue–Sat ~7:15am | Sharp drop (1-day trade) on US500 and NAS100: BUY at tonight's open and SELL at the next open, or a SELL reminder. No message on quiet days. |
 | Every day ~6:07am | Bitcoin trend on BTCUSD: BUY or CLOSE when the trend flips (about 9 times a year), plus a one-time reminder the next day. |
@@ -21,6 +22,12 @@ Runs free on GitHub Actions. Your computer can be off.
 - **Stop loss**: longs 4 × ATR(14), shorts 1 × ATR(14). The message gives it as a % of price.
 - **Exit** at the next open when the stochastic goes above 70 (long) or below 30 (short). The bot tells you.
 - Backtest (SPY daily, 2008–2021): about 25 trades a year, ~63% winners, profit factor 1.4; all 48 parameter combinations tested were profitable. Doesn't work on gold, EURUSD or BTC.
+
+### Keltner DAX rules (GER40, long only)
+- Same channel, entry, 4 × ATR(14) stop and exit as the US500 Keltner, but **buys only** (no shorts).
+- Signal from the DAX close (17:30 Frankfurt). Buy or close at the next DAX open, 09:00 Frankfurt = ~1:45pm Nepal in winter, ~12:45pm in summer. Skips Xetra holidays.
+- Use the **GER40** symbol on MT5 (not GER40.daily).
+- Backtest (DAX daily, 2008–Nov 2026, open-to-open, 4bp costs): ~18 trades a year, held ~6 days. PF 1.37 (2008–21) and 1.78 (2022–now), still 1.25 / 1.45 without the 5 best trades; max drawdown −18% / −7%; profitable 9/14 and 5/5 years. 27 of 36 nearby settings profitable in both periods without their best trades (weak only with a 50-day trend lookback). Monthly correlation with the US500 Keltner 0.29. The long+short version and RSI(2) did not hold up on the DAX.
 
 ### Sharp drop rules (US500 and NAS100, 1-day trade)
 - Signal when the US close is more than 2.5 x the 25-day average daily range (high − low) below the 10-day high, and the close is in the bottom 30% of the day's range.
