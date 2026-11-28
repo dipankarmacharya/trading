@@ -9,7 +9,7 @@ def sh(cmd, check=True):
     r = subprocess.run(cmd, shell=True, capture_output=True, text=True)
     if check and r.returncode: sys.exit(f"FAILED: {cmd}\n{r.stdout}\n{r.stderr}")
     return r.stdout
-sh("git fetch -q origin")
+sh("git fetch -q origin +refs/heads/main:refs/remotes/origin/main +refs/heads/dashboard-data:refs/remotes/origin/dashboard-data")
 sh("git checkout -q -B dashboard-data origin/dashboard-data")
 sh("git checkout origin/main -- signals/")
 sh("git add -A signals && git -c user.name=dashboard-refresh -c user.email=noreply@example.com commit -q --allow-empty -m 'Dashboard refresh'")
