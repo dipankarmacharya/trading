@@ -1,4 +1,5 @@
 """Replay every bot strategy day by day over ~2 years; output recent signal events + current state as JSON."""
+import warnings; warnings.filterwarnings("ignore")
 import sys, os, json
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "signals"))
 import pandas as pd, numpy as np, yfinance as yf
