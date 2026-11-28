@@ -88,6 +88,8 @@ out["state"]["Bitcoin trend|BTCUSD"] = {"state": "long" if above.iloc[-1] else "
 
 out["state"]["USDJPY morning breakout|USDJPY"] = {"state": "daily", "asof": str(pd.Timestamp.utcnow().date())}
 out["events"].sort(key=lambda e: e["date"])
+blob = json.dumps(out)
 print("JSON_START")
-print(json.dumps(out))
+for k in range(0, len(blob), 20000):            # GitHub drops very long log lines
+    print("JSON_PART " + blob[k:k + 20000])
 print("JSON_END")
