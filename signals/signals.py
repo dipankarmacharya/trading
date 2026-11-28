@@ -11,6 +11,12 @@
    Stop loss 5% below entry. Take profit = the close at which RSI(2) would cross 50
    (moves each day, the bot sends the new level). Exit at the close after 10 days if neither hits.
 
+4. Keltner (Kevin Davey S&P algo) on the S&P 500, see README.
+5. IBS on the S&P 500 and Nasdaq 100: buy the next open after a day closes in the bottom
+   20% of its range, close the next open after a day closes in the top 20%. 5% emergency stop.
+6. Turn of the Month on the S&P 500: buy the open after the 5th-last trading day of the month,
+   sell the open after the 3rd trading day of the next month. 5% emergency stop.
+
 Broker time = New York time + 7h (GMT+2 winter / GMT+3 summer, standard for MT brokers).
 Data: Yahoo Finance via yfinance (free, can occasionally fail or differ slightly from your broker).
 """
@@ -233,9 +239,22 @@ def us_open_npt(day: pd.Timestamp) -> str:
     return t.strftime("%a %-I:%M%p").replace("AM", "am").replace("PM", "pm")
 
 
+def nyse_holidays(years) -> set:
+    import holidays
+    return {pd.Timestamp(d) for d in holidays.financial_holidays("NYSE", years=list(years))}
+
+
+def trading_days(start: pd.Timestamp, end: pd.Timestamp) -> pd.DatetimeIndex:
+    """NYSE trading days between start and end (weekdays minus exchange holidays)."""
+    days = pd.bdate_range(start.normalize(), end.normalize())
+    hol = nyse_holidays(range(start.year, end.year + 1))
+    return days[~days.isin(list(hol))]
+
+
 def next_session(after: pd.Timestamp) -> pd.Timestamp:
-    d = after + pd.Timedelta(days=1)
-    while d.dayofweek >= 5:
+    d = after.normalize() + pd.Timedelta(days=1)
+    hol = nyse_holidays({d.year, d.year + 1})
+    while d.dayofweek >= 5 or d in hol:
         d += pd.Timedelta(days=1)
     return d
 
@@ -398,6 +417,173 @@ def keltner_message(now_utc: datetime, test: bool = False) -> str | None:
         "\n\nLevels are from the cash index (Yahoo). Use the % on your own MT5 price."
 
 
+# ---------------------------------------------------------------- IBS (Quantified Strategies)
+IBS_SYMBOLS = {"S&P 500": "^GSPC", "Nasdaq 100": "^NDX"}
+IBS_BUY = 0.2                # buy when the day closed in the bottom 20% of its range
+IBS_SELL = 0.8               # close when a later day closes in the top 20% of its range
+IBS_STOP_PCT = 5.0           # emergency stop below your fill
+
+
+def ibs_values(df: pd.DataFrame) -> pd.Series:
+    rng = (df["High"] - df["Low"]).replace(0, float("nan"))
+    return ((df["Close"] - df["Low"]) / rng).fillna(0.5)
+
+
+def ibs_state(df: pd.DataFrame) -> dict:
+    """Replay IBS over completed daily bars. Buy next open after IBS<0.2, sell next open after IBS>0.8."""
+    x = ibs_values(df).values
+    O, L, C = (df[k].values for k in ("Open", "Low", "Close"))
+    n, i, last = len(df), 0, None
+    while i < n:
+        if x[i] >= IBS_BUY:
+            i += 1
+            continue
+        if i == n - 1:
+            return dict(state="new", ibs=x[i], close=C[i])
+        e = O[i + 1]
+        stop = e * (1 - IBS_STOP_PCT / 100)
+        j = i + 1
+        while True:
+            if L[j] <= stop:
+                last = dict(how="stop loss", px=min(O[j], stop), entry=e, day=df.index[j])
+                i = j + 1
+                break
+            if x[j] > IBS_SELL:
+                if j == n - 1:
+                    return dict(state="exit", entry=e, entry_day=df.index[i + 1], close=C[j], ibs=x[j])
+                i = j + 1
+                break
+            if j == n - 1:
+                return dict(state="open", entry=e, entry_day=df.index[i + 1], stop=stop,
+                            close=C[j], ibs=x[j], days=j - i)
+            j += 1
+    if last and last["day"] == df.index[-1]:
+        return dict(state="stopped", **last)
+    return dict(state="flat", ibs=x[-1])
+
+
+def ibs_message(now_utc: datetime, test: bool = False) -> str | None:
+    lines, anything = [], False
+    for name, sym in IBS_SYMBOLS.items():
+        lab = label(name)
+        try:
+            df = completed_daily(sym, now_utc)
+            s = ibs_state(df)
+        except Exception as e:
+            lines.append(f"{lab}: couldn't get data ({e}). Check by hand.")
+            anything = True
+            continue
+        day = us_open_npt(next_session(df.index[-1]))
+        if s["state"] == "new":
+            anything = True
+            lines.append(f"{lab}: BUY at the open, {day} Nepal time.\n"
+                         f"  Yesterday closed near its low (IBS {s['ibs']:.2f}, below {IBS_BUY}).\n"
+                         f"  Stop loss: {IBS_STOP_PCT:.0f}% below your fill (emergency only).\n"
+                         f"  No fixed take profit: I'll tell you when to close (usually 2-4 days).")
+        elif s["state"] == "open":
+            anything = True
+            lines.append(f"{lab}: HOLD your long (opened {s['entry_day']:%a %d %b} ~{s['entry']:,.1f}, "
+                         f"now {(s['close'] / s['entry'] - 1) * 100:+.2f}%). IBS {s['ibs']:.2f}, "
+                         f"close comes when a day finishes near its high.")
+        elif s["state"] == "exit":
+            anything = True
+            lines.append(f"{lab}: CLOSE your long at the open, {day} Nepal time "
+                         f"(IBS {s['ibs']:.2f}, above {IBS_SELL}; "
+                         f"{(s['close'] / s['entry'] - 1) * 100:+.2f}% so far).")
+        elif s["state"] == "stopped":
+            anything = True
+            lines.append(f"{lab}: trade hit its {IBS_STOP_PCT:.0f}% stop yesterday "
+                         f"({(s['px'] / s['entry'] - 1) * 100:+.2f}%). If yours is still open, close it.")
+        else:
+            lines.append(f"{lab}: no trade (IBS {s['ibs']:.2f}).")
+    if not anything and not test:
+        return None
+    return header("IBS (close near the low)", IBS_SYMBOLS, test) + "\n" + "\n".join(lines) + (
+        "\n\nIBS uses the US cash session (9:30am-4pm New York), not your MT5 24-hour candle, "
+        "so follow this message rather than your chart. Use the % on your own MT5 price.")
+
+
+# ---------------------------------------------------------------- Turn of the Month (Quantified Strategies)
+TOM_SYMBOL = ("S&P 500", "^GSPC")
+TOM_ENTER = 5                # buy at the open after the 5th-last trading day of the month
+TOM_EXIT = 3                 # sell at the open after the 3rd trading day of the new month
+TOM_STOP_PCT = 5.0
+
+
+def tom_marks(index: pd.DatetimeIndex):
+    """For each bar: position from the end of its month (1 = last day) and from the start (1 = first)."""
+    cal = trading_days(index[0] - pd.Timedelta(days=5), index[-1] + pd.Timedelta(days=40))
+    cal = pd.Series(1, index=cal)
+    ym = cal.index.to_period("M")
+    from_start = cal.groupby(ym).cumsum()
+    from_end = cal[::-1].groupby(ym[::-1]).cumsum()[::-1]
+    days = index.normalize()
+    return from_end.reindex(days).values, from_start.reindex(days).values
+
+
+def tom_state(df: pd.DataFrame) -> dict:
+    fe, fs = tom_marks(df.index)
+    O, L, C = (df[k].values for k in ("Open", "Low", "Close"))
+    n, i, last = len(df), 0, None
+    while i < n:
+        if fe[i] != TOM_ENTER:
+            i += 1
+            continue
+        if i == n - 1:
+            return dict(state="new", close=C[i])
+        e = O[i + 1]
+        stop = e * (1 - TOM_STOP_PCT / 100)
+        month = df.index[i].to_period("M")
+        j = i + 1
+        while True:
+            if L[j] <= stop:
+                last = dict(how="stop loss", px=min(O[j], stop), entry=e, day=df.index[j])
+                break
+            if df.index[j].to_period("M") != month and fs[j] >= TOM_EXIT:
+                if j == n - 1:
+                    return dict(state="exit", entry=e, entry_day=df.index[i + 1], close=C[j])
+                break
+            if j == n - 1:
+                return dict(state="open", entry=e, entry_day=df.index[i + 1], stop=stop, close=C[j])
+            j += 1
+        i = j + 1
+    if last and last["day"] == df.index[-1]:
+        return dict(state="stopped", **last)
+    return dict(state="flat", to_end=fe[-1])
+
+
+def tom_message(now_utc: datetime, test: bool = False) -> str | None:
+    name, sym = TOM_SYMBOL
+    lab = label(name)
+    title = "Turn of the Month"
+    try:
+        df = completed_daily(sym, now_utc)
+        s = tom_state(df)
+    except Exception as e:
+        return header(title, [name], test) + f"\n{lab}: couldn't get data ({e}). Check by hand."
+    day = us_open_npt(next_session(df.index[-1]))
+    if s["state"] == "new":
+        body = (f"{lab}: BUY at the open, {day} Nepal time.\n"
+                f"  Month-end window starts (hold about 7 trading days).\n"
+                f"  Stop loss: {TOM_STOP_PCT:.0f}% below your fill (emergency only).\n"
+                f"  No take profit: I'll tell you when to close (after the 3rd trading day of next month).")
+    elif s["state"] == "open":
+        body = (f"{lab}: HOLD your long (opened {s['entry_day']:%a %d %b} ~{s['entry']:,.1f}, "
+                f"now {(s['close'] / s['entry'] - 1) * 100:+.2f}%).")
+    elif s["state"] == "exit":
+        body = (f"{lab}: CLOSE your long at the open, {day} Nepal time "
+                f"({(s['close'] / s['entry'] - 1) * 100:+.2f}% so far).")
+    elif s["state"] == "stopped":
+        body = (f"{lab}: trade hit its {TOM_STOP_PCT:.0f}% stop yesterday "
+                f"({(s['px'] / s['entry'] - 1) * 100:+.2f}%). If yours is still open, close it.")
+    else:
+        if not test:
+            return None
+        body = f"{lab}: no trade ({int(s['to_end'])} trading days left in the month)."
+    return header(title, [name], test) + "\n" + body + \
+        "\n\nUse the % on your own MT5 price."
+
+
 # ---------------------------------------------------------------- main
 def main() -> None:
     now = datetime.now(timezone.utc)
@@ -407,11 +593,13 @@ def main() -> None:
     bnow = broker_now(now)
     jobs = []
     if test:
-        jobs = ["usdjpy", "tt", "rsi2", "keltner"]
+        jobs = ["usdjpy", "tt", "rsi2", "keltner", "ibs", "tom"]
     else:
         if now.weekday() in (1, 2, 3, 4, 5) and now.hour == 1:
             jobs.append("rsi2")
             jobs.append("keltner")
+            jobs.append("ibs")
+            jobs.append("tom")
         if bnow.dayofweek <= 4 and bnow.hour == 6:
             jobs.append("usdjpy")
         if now.weekday() == 5 and now.hour == 2:          # only the 02:xx run (01:30 run is RSI(2))
@@ -425,8 +613,9 @@ def main() -> None:
         try:
             if job == "usdjpy":
                 send(usdjpy_message(now, test))
-            elif job in ("rsi2", "keltner"):
-                msg = (rsi2_message if job == "rsi2" else keltner_message)(now, test)
+            elif job in ("rsi2", "keltner", "ibs", "tom"):
+                msg = {"rsi2": rsi2_message, "keltner": keltner_message,
+                       "ibs": ibs_message, "tom": tom_message}[job](now, test)
                 if msg:
                     send(msg)
             else:
