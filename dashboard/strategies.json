@@ -160,7 +160,7 @@
   "name": "Turnaround Tuesday DAX",
   "family": "Calendar",
   "markets": "GER40",
-  "status": "Pending merge",
+  "status": "Live",
   "schedule": "Sat ~7:52am check · Tue ~8:52pm reminder",
   "trades_per_yr": 19,
   "pf_before": 1.43,
