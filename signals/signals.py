@@ -12,9 +12,7 @@
    (moves each day, the bot sends the new level). Exit at the close after 10 days if neither hits.
 
 4. Keltner (Kevin Davey S&P algo) on the S&P 500, see README.
-5. IBS on the S&P 500 and Nasdaq 100: buy the next open after a day closes in the bottom
-   20% of its range, close the next open after a day closes in the top 20%. 5% emergency stop.
-6. Turn of the Month on the S&P 500: buy the open after the 5th-last trading day of the month,
+5. Turn of the Month on the S&P 500: buy the open after the 5th-last trading day of the month,
    sell the open after the 3rd trading day of the next month. 5% emergency stop.
 
 Broker time = New York time + 7h (GMT+2 winter / GMT+3 summer, standard for MT brokers).
@@ -417,92 +415,6 @@ def keltner_message(now_utc: datetime, test: bool = False) -> str | None:
         "\n\nLevels are from the cash index (Yahoo). Use the % on your own MT5 price."
 
 
-# ---------------------------------------------------------------- IBS (Quantified Strategies)
-IBS_SYMBOLS = {"S&P 500": "^GSPC", "Nasdaq 100": "^NDX"}
-IBS_BUY = 0.2                # buy when the day closed in the bottom 20% of its range
-IBS_SELL = 0.8               # close when a later day closes in the top 20% of its range
-IBS_STOP_PCT = 5.0           # emergency stop below your fill
-
-
-def ibs_values(df: pd.DataFrame) -> pd.Series:
-    rng = (df["High"] - df["Low"]).replace(0, float("nan"))
-    return ((df["Close"] - df["Low"]) / rng).fillna(0.5)
-
-
-def ibs_state(df: pd.DataFrame) -> dict:
-    """Replay IBS over completed daily bars. Buy next open after IBS<0.2, sell next open after IBS>0.8."""
-    x = ibs_values(df).values
-    O, L, C = (df[k].values for k in ("Open", "Low", "Close"))
-    n, i, last = len(df), 0, None
-    while i < n:
-        if x[i] >= IBS_BUY:
-            i += 1
-            continue
-        if i == n - 1:
-            return dict(state="new", ibs=x[i], close=C[i])
-        e = O[i + 1]
-        stop = e * (1 - IBS_STOP_PCT / 100)
-        j = i + 1
-        while True:
-            if L[j] <= stop:
-                last = dict(how="stop loss", px=min(O[j], stop), entry=e, day=df.index[j])
-                i = j + 1
-                break
-            if x[j] > IBS_SELL:
-                if j == n - 1:
-                    return dict(state="exit", entry=e, entry_day=df.index[i + 1], close=C[j], ibs=x[j])
-                i = j + 1
-                break
-            if j == n - 1:
-                return dict(state="open", entry=e, entry_day=df.index[i + 1], stop=stop,
-                            close=C[j], ibs=x[j], days=j - i)
-            j += 1
-    if last and last["day"] == df.index[-1]:
-        return dict(state="stopped", **last)
-    return dict(state="flat", ibs=x[-1])
-
-
-def ibs_message(now_utc: datetime, test: bool = False) -> str | None:
-    lines, anything = [], False
-    for name, sym in IBS_SYMBOLS.items():
-        lab = label(name)
-        try:
-            df = completed_daily(sym, now_utc)
-            s = ibs_state(df)
-        except Exception as e:
-            lines.append(f"{lab}: couldn't get data ({e}). Check by hand.")
-            anything = True
-            continue
-        day = us_open_npt(next_session(df.index[-1]))
-        if s["state"] == "new":
-            anything = True
-            lines.append(f"{lab}: BUY at the open, {day} Nepal time.\n"
-                         f"  Yesterday closed near its low (IBS {s['ibs']:.2f}, below {IBS_BUY}).\n"
-                         f"  Stop loss: {IBS_STOP_PCT:.0f}% below your fill (emergency only).\n"
-                         f"  No fixed take profit: I'll tell you when to close (usually 2-4 days).")
-        elif s["state"] == "open":
-            anything = True
-            lines.append(f"{lab}: HOLD your long (opened {s['entry_day']:%a %d %b} ~{s['entry']:,.1f}, "
-                         f"now {(s['close'] / s['entry'] - 1) * 100:+.2f}%). IBS {s['ibs']:.2f}, "
-                         f"close comes when a day finishes near its high.")
-        elif s["state"] == "exit":
-            anything = True
-            lines.append(f"{lab}: CLOSE your long at the open, {day} Nepal time "
-                         f"(IBS {s['ibs']:.2f}, above {IBS_SELL}; "
-                         f"{(s['close'] / s['entry'] - 1) * 100:+.2f}% so far).")
-        elif s["state"] == "stopped":
-            anything = True
-            lines.append(f"{lab}: trade hit its {IBS_STOP_PCT:.0f}% stop yesterday "
-                         f"({(s['px'] / s['entry'] - 1) * 100:+.2f}%). If yours is still open, close it.")
-        else:
-            lines.append(f"{lab}: no trade (IBS {s['ibs']:.2f}).")
-    if not anything and not test:
-        return None
-    return header("IBS (close near the low)", IBS_SYMBOLS, test) + "\n" + "\n".join(lines) + (
-        "\n\nIBS uses the US cash session (9:30am-4pm New York), not your MT5 24-hour candle, "
-        "so follow this message rather than your chart. Use the % on your own MT5 price.")
-
-
 # ---------------------------------------------------------------- Turn of the Month (Quantified Strategies)
 TOM_SYMBOL = ("S&P 500", "^GSPC")
 TOM_ENTER = 5                # buy at the open after the 5th-last trading day of the month
@@ -593,12 +505,11 @@ def main() -> None:
     bnow = broker_now(now)
     jobs = []
     if test:
-        jobs = ["usdjpy", "tt", "rsi2", "keltner", "ibs", "tom"]
+        jobs = ["usdjpy", "tt", "rsi2", "keltner", "tom"]
     else:
         if now.weekday() in (1, 2, 3, 4, 5) and now.hour == 1:
             jobs.append("rsi2")
             jobs.append("keltner")
-            jobs.append("ibs")
             jobs.append("tom")
         if bnow.dayofweek <= 4 and bnow.hour == 6:
             jobs.append("usdjpy")
@@ -613,9 +524,9 @@ def main() -> None:
         try:
             if job == "usdjpy":
                 send(usdjpy_message(now, test))
-            elif job in ("rsi2", "keltner", "ibs", "tom"):
+            elif job in ("rsi2", "keltner", "tom"):
                 msg = {"rsi2": rsi2_message, "keltner": keltner_message,
-                       "ibs": ibs_message, "tom": tom_message}[job](now, test)
+                       "tom": tom_message}[job](now, test)
                 if msg:
                     send(msg)
             else:
