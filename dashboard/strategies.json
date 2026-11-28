@@ -56,7 +56,7 @@
   "name": "Keltner DAX (long only)",
   "family": "Mean reversion",
   "markets": "GER40",
-  "status": "Pending merge",
+  "status": "Live",
   "schedule": "Tue–Sat ~7:22am",
   "trades_per_yr": 18,
   "pf_before": 1.37,
