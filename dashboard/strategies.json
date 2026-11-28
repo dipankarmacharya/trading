@@ -4,13 +4,13 @@
   "name": "Sharp drop (1-day)",
   "family": "Mean reversion",
   "markets": "US500 \u00b7 NAS100",
-  "status": "Pending merge",
+  "status": "Live",
   "schedule": "Tue\u2013Sat ~7:22am",
   "trades_per_yr": 50,
   "pf_before": 1.47,
   "pf_after": 1.67,
   "max_dd": -18.0,
-  "pos_years": "11/14 \u00b7 5/5",
+  "pos_years": "11/14 (2008\u201321) \u00b7 5/5 (2022\u2013now)",
   "source": "Quantified Strategies \u2014 2 overnight strategies",
   "added": "2026-11-28",
   "summary": "Buys the US open after an unusually sharp drop that closes near the day's low, sells one day later.",
@@ -21,7 +21,9 @@
   "stats_market": "US500",
   "ret_before": 4.9,
   "ret_after": 7.1,
-  "headline": null
+  "headline": null,
+  "pf_all": null,
+  "ret_all": null
  },
  {
   "id": "keltner",
@@ -34,7 +36,7 @@
   "pf_before": 1.35,
   "pf_after": 1.58,
   "max_dd": -24.9,
-  "pos_years": "8/14 \u00b7 4/5",
+  "pos_years": "8/14 (2008\u201321) \u00b7 4/5 (2022\u2013now)",
   "source": "Kevin Davey \u2014 ES Keltner algo (YouTube)",
   "added": "2026-11-27",
   "summary": "Buys short-term weakness inside an uptrend and shorts strength inside a downtrend, using a 5-day Keltner channel.",
@@ -45,7 +47,9 @@
   "stats_market": "US500",
   "ret_before": 5.3,
   "ret_after": 8.3,
-  "headline": null
+  "headline": null,
+  "pf_all": null,
+  "ret_all": null
  },
  {
   "id": "rsi2",
@@ -58,7 +62,7 @@
   "pf_before": 1.74,
   "pf_after": 2.73,
   "max_dd": -5.5,
-  "pos_years": "10/13 \u00b7 3/5",
+  "pos_years": "10/13 (2008\u201321) \u00b7 3/5 (2022\u2013now)",
   "source": "Quantified Strategies (Instagram reel)",
   "added": "2026-11-27",
   "summary": "Buys short, sharp pullbacks in an uptrend and exits on the bounce.",
@@ -69,7 +73,9 @@
   "stats_market": "US500",
   "ret_before": 1.4,
   "ret_after": 2.3,
-  "headline": null
+  "headline": null,
+  "pf_all": null,
+  "ret_all": null
  },
  {
   "id": "tom",
@@ -82,7 +88,7 @@
   "pf_before": 1.87,
   "pf_after": 1.46,
   "max_dd": -12.5,
-  "pos_years": "14/14 \u00b7 4/5",
+  "pos_years": "14/14 (2008\u201321) \u00b7 4/5 (2022\u2013now)",
   "source": "Quantified Strategies",
   "added": "2026-11-28",
   "summary": "Holds the S&P 500 over the last days of each month and the first days of the next, when pension and salary money flows in.",
@@ -93,7 +99,9 @@
   "stats_market": "US500",
   "ret_before": 6.9,
   "ret_after": 3.8,
-  "headline": null
+  "headline": null,
+  "pf_all": null,
+  "ret_all": null
  },
  {
   "id": "tt",
@@ -106,7 +114,7 @@
   "pf_before": 1.66,
   "pf_after": 1.31,
   "max_dd": -16.0,
-  "pos_years": "13/14 \u00b7 4/5",
+  "pos_years": "13/14 (2008\u201321) \u00b7 4/5 (2022\u2013now)",
   "source": "Quantified Strategies (Instagram reel)",
   "added": "2026-11-25",
   "summary": "After a weak week, buys Monday's open and sells Tuesday's close.",
@@ -117,7 +125,9 @@
   "stats_market": "US30",
   "ret_before": 5.3,
   "ret_after": 2.6,
-  "headline": null
+  "headline": null,
+  "pf_all": null,
+  "ret_all": null
  },
  {
   "id": "btc",
@@ -130,7 +140,7 @@
   "pf_before": null,
   "pf_after": null,
   "max_dd": -62.0,
-  "pos_years": "Sharpe 1.30 vs 1.17 buy & hold (2017\u201325)",
+  "pos_years": "Sharpe 1.30 vs 1.17 for buy & hold (2017\u201325)",
   "source": "Own research (10 trend rules tested)",
   "added": "2026-11-28",
   "summary": "Holds Bitcoin while it is above its 50-day average, cash when below. Long only.",
@@ -141,30 +151,34 @@
   "stats_market": "BTCUSD",
   "ret_before": null,
   "ret_after": null,
-  "headline": "Sharpe 1.30 vs 1.17 for buy & hold"
+  "headline": "Sharpe 1.30 vs 1.17 for buy & hold",
+  "pf_all": null,
+  "ret_all": null
  },
  {
   "id": "usdjpy",
   "name": "USDJPY morning breakout",
   "family": "Breakout",
   "markets": "USDJPY",
-  "status": "Probation",
+  "status": "Live",
   "schedule": "Weekdays ~8:50/9:50am",
-  "trades_per_yr": null,
+  "trades_per_yr": 256,
   "pf_before": null,
   "pf_after": null,
-  "max_dd": null,
-  "pos_years": "Thin evidence",
-  "source": "Instagram reel",
+  "max_dd": -28.5,
+  "pos_years": "8/9 years (2018 \u2013 Nov 2026)",
+  "source": "Instagram reel \u00b7 9-year minute-data test (your other chat)",
   "added": "2026-11-24",
   "summary": "Trades the breakout of the 03:00\u201306:00 broker-time range in USDJPY, closing by evening.",
   "rules": "Range = high and low from 03:00 to 06:00 broker time. Buy stop at the high, sell stop at the low, stop loss = the other side, one cancels the other. Close everything and cancel unfilled orders at 18:00 broker time (~9:45pm Nepal).",
-  "messages": "Every weekday: the two order levels and the close time.",
-  "risk": "Only ~7 months of hourly data were available: +15.7R in total but negative without its 5 best trades. Treat as unproven.",
-  "evidence": "On probation \u2014 keep tiny size or paper only.",
-  "stats_market": "USDJPY",
+  "messages": "Every weekday after breakfast (~9:45am Nepal in winter, ~8:45am in summer): the buy-stop and sell-stop levels; close anything open around 9:45pm (8:45pm in summer).",
+  "risk": "Wins only ~43% of trades; profit comes from a few big trend days. Max drawdown \u221228.5% at 1% risk with a worst run of 11 losses in a row; 2019 lost \u221214%. Consider 0.5% risk per trade to halve drawdowns. Most of the edge comes from quiet mornings with a narrow range (under 15 pips), where real slippage could hurt most.",
+  "evidence": "Tested on almost 9 years of minute data (Jan 2018 \u2013 13 Nov 2026) with 1.2 pips of costs: 8 of 9 years profitable, PF 1.23, about +27% a year at 1% risk. Shifting the range an hour either way kept PF 1.18\u20131.23, and it still made money at 2 pips of costs (PF 1.15). Matches the TradingView test (great Sep\u2013Oct 2026, \u22128% November).",
+  "stats_market": "USDJPY, 1% risk per trade",
   "ret_before": null,
   "ret_after": null,
-  "headline": "+15.7R on ~7 months, negative without top 5 trades"
+  "headline": "PF 1.23 over 2,276 trades (2018\u20132026)",
+  "pf_all": 1.23,
+  "ret_all": 27
  }
 ]
