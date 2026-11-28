@@ -27,7 +27,7 @@ if not run_id: sys.exit("Replay run did not finish in 15 minutes")
 log = sh(f"gh run view {run_id} -R {R} --log")
 lines = [re.sub(r"^[^\t]*\t[^\t]*\t\S+ ", "", l) for l in log.splitlines()]
 H = json.loads("".join(l[len("JSON_PART "):] for l in lines if l.startswith("JSON_PART ")))
-name_map = {"RSI(2) pullback": "rsi2", "Keltner (Davey)": "keltner", "Keltner DAX": "keltner_dax", "Turn of the Month": "tom", "Turnaround Tuesday": "tt",
+name_map = {"RSI(2) pullback": "rsi2", "Keltner (Davey)": "keltner", "Keltner DAX": "keltner_dax", "Turn of the Month": "tom", "Turnaround Tuesday": "tt", "Turnaround Tuesday DAX": "tt_dax",
             "Sharp drop (1-day)": "drop", "Bitcoin trend": "btc", "USDJPY morning breakout": "usdjpy"}
 sig = [dict(strategy_id=name_map[e["strategy"]], strategy=e["strategy"], market=e["market"], date=e["date"], action=e["action"],
             kind="entry" if e["action"].startswith(("BUY", "ENTER")) else "exit", detail=e["detail"]) for e in H["events"]]

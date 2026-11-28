@@ -55,14 +55,15 @@ for strat, syms, fn, mapping in (
                                           "side": last.get("side"),
                                           "entry_day": str(ed.date()) if ed is not None else None}
 
-for mkt, sym in {"US30": "^DJI", "NAS100": "^NDX"}.items():
+for strat_name, mkt, sym in (("Turnaround Tuesday", "US30", "^DJI"), ("Turnaround Tuesday", "NAS100", "^NDX"),
+                             ("Turnaround Tuesday DAX", "GER40", "^GDAXI")):
     d = get(sym, "2024-06-01")
     sma = d.Close.rolling(S.SMA_LEN).mean()
     for t in d.index[(d.index >= START) & (d.index.dayofweek == 4)]:
         if d.Close[t] < sma[t]:
-            ev("Turnaround Tuesday", mkt, t, "BUY Mon", f"close {d.Close[t]:,.0f} < SMA25 {sma[t]:,.0f}")
+            ev(strat_name, mkt, t, "BUY Mon", f"close {d.Close[t]:,.0f} < SMA25 {sma[t]:,.0f}")
     t = d.index[d.index.dayofweek == 4][-1]
-    out["state"][f"Turnaround Tuesday|{mkt}"] = {"state": "signal" if d.Close[t] < sma[t] else "flat",
+    out["state"][f"{strat_name}|{mkt}"] = {"state": "signal" if d.Close[t] < sma[t] else "flat",
                                                  "asof": str(t.date())}
 
 for mkt, sym in ({"US500": "^GSPC", "NAS100": "^NDX"} if hasattr(S, "drop_signals") else {}).items():
