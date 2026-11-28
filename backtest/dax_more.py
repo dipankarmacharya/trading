@@ -40,7 +40,7 @@ def tom(d, cost, enter=5, exit_=3, stop=.05):
         e = O[i + 1]; j = i + 1; px = None
         while j < len(d) - 1:
             if L[j] <= e * (1 - stop): px = min(O[j], e * (1 - stop)); break
-            if from_end[j] > 20 and from_start[j] == exit_: px = O[j + 1]; break   # in the new month
+            if ym[j] != ym[i] and from_start[j] == exit_: px = O[j + 1]; break   # in the new month
             j += 1
         if px is None: break
         out.append((idx[i], px / e - 1 - cost, j - i, 1)); i = j + 1
@@ -69,6 +69,12 @@ for k, t in dax_T.items():
         corr.append({"GER40 rule": k, "corr_vs_US_book": round(pd.concat([monthly(t), book], axis=1).fillna(0).corr().iloc[0, 1], 2),
                      "corr_vs_GER40_Keltner": round(pd.concat([monthly(t), monthly(dax_kelt)], axis=1).fillna(0).corr().iloc[0, 1], 2),
                      "yearly%": " ".join(f"{v:+.0f}" for v in (t.ret.groupby(t.index.year).sum() * 100).loc[2008:].values)})
+ustt = pd.concat([monthly(tt(get("^DJI"), .0003)), monthly(tt(get("^NDX"), .0003))], axis=1).fillna(0).sum(axis=1)
+dtt = dax_T["TT (Tue close)"]
+print("GER40 TT vs US TT (US30+NAS100) monthly corr:", round(pd.concat([monthly(dtt), ustt], axis=1).fillna(0).corr().iloc[0, 1], 2))
+wk = lambda t: set((t.index + pd.Timedelta(days=3)).to_period("W"))
+print("weeks with a GER40 TT trade that also had a US30 TT trade:", len(wk(dtt) & wk(tt(get("^DJI"), .0003))), "/", len(wk(dtt)))
+print("GER40 TT stop hits:", int((dtt.ret <= -.05).sum()), "| worst trade %:", round(dtt.ret.min()*100, 1), "| avg trade %:", round(dtt.ret.mean()*100, 2))
 print("=== MAIN (before 2022 | 2022-now) ==="); print(pd.DataFrame(main).to_string(index=False))
 print("\n=== CORRELATION ==="); print(pd.DataFrame(corr).to_string(index=False))
 g = pd.DataFrame(grid)
