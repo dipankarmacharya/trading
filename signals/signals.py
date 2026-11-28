@@ -22,6 +22,9 @@
    25-day average range below the 10-day high and in the bottom 30% of the day's range,
    buy the next US open and sell the open after.
 
+7. Keltner long-only on the DAX (GER40), same rules as 4 but buys only. Signals in the morning,
+   trade at the DAX open (~1:45pm Nepal in winter, ~12:45pm in summer).
+
 Broker time = New York time + 7h (GMT+2 winter / GMT+3 summer, standard for MT brokers).
 Data: Yahoo Finance via yfinance (free, can occasionally fail or differ slightly from your broker).
 """
@@ -49,6 +52,7 @@ MT5_NAME = {
     "Nasdaq 100": "NAS100",
     "S&P 500": "US500",
     "Bitcoin": "BTCUSD",
+    "DAX 40": "GER40",
 }
 
 
@@ -333,7 +337,7 @@ KELT_T = 30                  # buy when Keltner stochastic < 30, short when > 70
 KELT_STOP_ATR = {1: 4.0, -1: 1.0}
 
 
-def keltner_state(df: pd.DataFrame) -> dict:
+def keltner_state(df: pd.DataFrame, long_only: bool = False) -> dict:
     """Replay the strategy over completed daily bars; return where things stand after the last bar."""
     o, h, l, c = (df[k].values for k in ("Open", "High", "Low", "Close"))
     pc = pd.Series(c).shift(1).values
@@ -353,7 +357,7 @@ def keltner_state(df: pd.DataFrame) -> dict:
             sig = 0
             if c[i] > c[i - KELT_LONG_LOOKBACK] and ks[i] < T:
                 sig = 1
-            elif c[i] < c[i - KELT_SHORT_LOOKBACK] and ks[i] > 100 - T:
+            elif not long_only and c[i] < c[i - KELT_SHORT_LOOKBACK] and ks[i] > 100 - T:
                 sig = -1
             if sig:
                 if i == n - 1:
@@ -387,15 +391,59 @@ def keltner_state(df: pd.DataFrame) -> dict:
 
 
 def keltner_message(now_utc: datetime, test: bool = False) -> str | None:
-    name, sym = KELT_SYMBOL
+    return _keltner_message(now_utc, test, "Keltner (Kevin Davey S&P algo)", KELT_SYMBOL,
+                            completed_daily, lambda d: us_open_npt(next_session(d)), False)
+
+
+# ---------------------------------------------------------------- Keltner on the DAX (long only)
+KELT_DAX_SYMBOL = ("DAX 40", "^GDAXI")
+
+
+def xetra_holidays(years) -> set:
+    import holidays
+    return {pd.Timestamp(d) for d in holidays.financial_holidays("XETR", years=list(years))}
+
+
+def next_xetra_session(after: pd.Timestamp) -> pd.Timestamp:
+    d = after.normalize() + pd.Timedelta(days=1)
+    hol = xetra_holidays({d.year, d.year + 1})
+    while d.dayofweek >= 5 or d in hol:
+        d += pd.Timedelta(days=1)
+    return d
+
+
+def dax_open_npt(day: pd.Timestamp) -> str:
+    t = pd.Timestamp(f"{day:%Y-%m-%d} 09:00").tz_localize("Europe/Berlin").tz_convert(NPT)
+    return t.strftime("%a %-I:%M%p").replace("AM", "am").replace("PM", "pm")
+
+
+def completed_daily_dax(symbol: str, now_utc: datetime) -> pd.DataFrame:
+    df = fetch(symbol, "2y", "1d")
+    df.index = df.index.tz_localize(None) if df.index.tz is not None else df.index
+    de_now = pd.Timestamp(now_utc).tz_convert("Europe/Berlin").tz_localize(None)
+    if de_now.hour < 18:                         # Xetra closes 17:30 Frankfurt time
+        df = df[df.index.normalize() < de_now.normalize()]
+    return df.dropna(subset=["Open", "High", "Low", "Close"])
+
+
+def keltner_dax_message(now_utc: datetime, test: bool = False) -> str | None:
+    return _keltner_message(now_utc, test, "Keltner DAX (long only)", KELT_DAX_SYMBOL,
+                            completed_daily_dax, lambda d: dax_open_npt(next_xetra_session(d)), True,
+                            note="Levels are from the DAX index (Yahoo). Use the % on your GER40 price. "
+                                 "Trade GER40, not GER40.daily.")
+
+
+def _keltner_message(now_utc, test, title, symbol, get_daily, open_str, long_only,
+                     note="Levels are from the cash index (Yahoo). Use the % on your own MT5 price.") -> str | None:
+    name, sym = symbol
     lab = label(name)
     try:
-        df = completed_daily(sym, now_utc)
-        s = keltner_state(df)
+        df = get_daily(sym, now_utc)
+        s = keltner_state(df, long_only=long_only)
     except Exception as e:
-        return header("Keltner (Kevin Davey S&P algo)", [name], test) + \
+        return header(title, [name], test) + \
             f"\n{lab}: couldn't get data ({e}). Check by hand."
-    day = us_open_npt(next_session(df.index[-1].normalize()))
+    day = open_str(df.index[-1].normalize())
     word = {1: "BUY", -1: "SELL (short)"}
     if s["state"] == "new":
         pct = s["stop_dist"] / s["close"] * 100
@@ -419,8 +467,7 @@ def keltner_message(now_utc: datetime, test: bool = False) -> str | None:
         if not test:
             return None
         body = f"{lab}: no trade (Keltner stochastic {s['ks']:.0f})."
-    return header("Keltner (Kevin Davey S&P algo)", [name], test) + "\n" + body + \
-        "\n\nLevels are from the cash index (Yahoo). Use the % on your own MT5 price."
+    return header(title, [name], test) + "\n" + body + "\n\n" + note
 
 
 # ---------------------------------------------------------------- Turn of the Month (Quantified Strategies)
@@ -615,11 +662,12 @@ def main() -> None:
     bnow = broker_now(now)
     jobs = []
     if test:
-        jobs = ["usdjpy", "tt", "rsi2", "keltner", "tom", "btc", "drop"]
+        jobs = ["usdjpy", "tt", "rsi2", "keltner", "keltner_dax", "tom", "btc", "drop"]
     else:
         if now.weekday() in (1, 2, 3, 4, 5) and now.hour == 1:
             jobs.append("rsi2")
             jobs.append("keltner")
+            jobs.append("keltner_dax")
             jobs.append("tom")
             jobs.append("drop")
         if bnow.dayofweek <= 4 and bnow.hour == 6:
@@ -637,8 +685,8 @@ def main() -> None:
         try:
             if job == "usdjpy":
                 send(usdjpy_message(now, test))
-            elif job in ("rsi2", "keltner", "tom", "btc", "drop"):
-                msg = {"rsi2": rsi2_message, "keltner": keltner_message,
+            elif job in ("rsi2", "keltner", "keltner_dax", "tom", "btc", "drop"):
+                msg = {"rsi2": rsi2_message, "keltner": keltner_message, "keltner_dax": keltner_dax_message,
                        "tom": tom_message, "btc": btc_message, "drop": drop_message}[job](now, test)
                 if msg:
                     send(msg)
