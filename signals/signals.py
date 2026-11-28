@@ -18,6 +18,10 @@
 6. Bitcoin trend (long only): hold BTCUSD while the daily close is above its 50-day average,
    cash when below. Checked daily ~6:07am Nepal. Position value max 15% of account, no leverage.
 
+7. Sharp drop, 1-day trade on the S&P 500 and Nasdaq 100: when the close is more than 2.5 x the
+   25-day average range below the 10-day high and in the bottom 30% of the day's range,
+   buy the next US open and sell the open after.
+
 Broker time = New York time + 7h (GMT+2 winter / GMT+3 summer, standard for MT brokers).
 Data: Yahoo Finance via yfinance (free, can occasionally fail or differ slightly from your broker).
 """
@@ -552,6 +556,56 @@ def btc_message(now_utc: datetime, test: bool = False) -> str | None:
         "If BTCUSD is closed on MT5 at the weekend, act when it opens."
 
 
+# ---------------------------------------------------------------- Sharp drop, 1-day hold (Quantified Strategies overnight #1)
+DROP_SYMBOLS = {"S&P 500": "^GSPC", "Nasdaq 100": "^NDX"}
+DROP_ATR_LEN = 25            # average daily range (high - low) over 25 days
+DROP_K = 2.5                 # close more than 2.5 x that range below the 10-day high
+DROP_IBS = 0.3               # and the close in the bottom 30% of the day's range
+
+
+def drop_signals(df: pd.DataFrame) -> pd.Series:
+    h, l, c = df["High"], df["Low"], df["Close"]
+    rng = h - l
+    band = h.rolling(10).max() - DROP_K * rng.rolling(DROP_ATR_LEN).mean()
+    ibs = ((c - l) / rng.replace(0, float("nan"))).fillna(0.5)
+    return (c < band) & (ibs < DROP_IBS)
+
+
+def drop_message(now_utc: datetime, test: bool = False) -> str | None:
+    lines, anything = [], False
+    for name, sym in DROP_SYMBOLS.items():
+        lab = label(name)
+        try:
+            df = completed_daily(sym, now_utc)
+            sig = drop_signals(df)
+        except Exception as e:
+            lines.append(f"{lab}: couldn't get data ({e}). Check by hand.")
+            anything = True
+            continue
+        last_day = df.index[-1]
+        d1 = next_session(last_day)
+        d2 = next_session(d1)
+        new, prev = bool(sig.iloc[-1]), bool(sig.iloc[-2])
+        if new and prev:
+            anything = True
+            lines.append(f"{lab}: HOLD. Another signal, so DON'T sell at the {us_open_npt(d1)} Nepal open. "
+                         f"Sell at the open {us_open_npt(d2)} Nepal time instead.")
+        elif new:
+            anything = True
+            lines.append(f"{lab}: BUY at the open, {us_open_npt(d1)} Nepal time.\n"
+                         f"  SELL at the next open, {us_open_npt(d2)} Nepal time (1-day trade).\n"
+                         f"  No stop or take profit. Keep the size moderate: a bad overnight gap can cost 5-10%.")
+        elif prev:
+            anything = True
+            lines.append(f"{lab}: SELL your 1-day trade at the open, {us_open_npt(d1)} Nepal time.")
+        else:
+            lines.append(f"{lab}: no trade.")
+    if not anything and not test:
+        return None
+    return header("Sharp drop (1-day trade)", DROP_SYMBOLS, test) + "\n" + "\n".join(lines) + \
+        "\n\nSignal uses the US cash session (Yahoo). Trade at the US open on your MT5 symbol."
+
+
 # ---------------------------------------------------------------- main
 def main() -> None:
     now = datetime.now(timezone.utc)
@@ -561,12 +615,13 @@ def main() -> None:
     bnow = broker_now(now)
     jobs = []
     if test:
-        jobs = ["usdjpy", "tt", "rsi2", "keltner", "tom", "btc"]
+        jobs = ["usdjpy", "tt", "rsi2", "keltner", "tom", "btc", "drop"]
     else:
         if now.weekday() in (1, 2, 3, 4, 5) and now.hour == 1:
             jobs.append("rsi2")
             jobs.append("keltner")
             jobs.append("tom")
+            jobs.append("drop")
         if bnow.dayofweek <= 4 and bnow.hour == 6:
             jobs.append("usdjpy")
         if now.hour == 0:                                  # every day ~6:07am Nepal (Bitcoin trades 7 days)
@@ -582,9 +637,9 @@ def main() -> None:
         try:
             if job == "usdjpy":
                 send(usdjpy_message(now, test))
-            elif job in ("rsi2", "keltner", "tom", "btc"):
+            elif job in ("rsi2", "keltner", "tom", "btc", "drop"):
                 msg = {"rsi2": rsi2_message, "keltner": keltner_message,
-                       "tom": tom_message, "btc": btc_message}[job](now, test)
+                       "tom": tom_message, "btc": btc_message, "drop": drop_message}[job](now, test)
                 if msg:
                     send(msg)
             else:
