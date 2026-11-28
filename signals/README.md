@@ -11,6 +11,7 @@ Runs free on GitHub Actions. Your computer can be off.
 
 | Tue–Sat ~7:15am | Keltner (Kevin Davey S&P algo) on US500: buy/short signal, hold, close or stop notice. No message on quiet days. |
 | Tue–Sat ~7:15am | Turn of the Month on US500: buy, hold, close or stop notice. No message on quiet days. |
+| Every day ~6:07am | Bitcoin trend on BTCUSD: BUY or CLOSE when the trend flips (about 9 times a year), plus a one-time reminder the next day. |
 
 ### Keltner rules (US500 only)
 - Keltner channel = 5-day average ± 0.5 × ATR(5). "Keltner stochastic" = where the close sits in it, 0 (bottom) to 100 (top).
@@ -19,6 +20,12 @@ Runs free on GitHub Actions. Your computer can be off.
 - **Stop loss**: longs 4 × ATR(14), shorts 1 × ATR(14). The message gives it as a % of price.
 - **Exit** at the next open when the stochastic goes above 70 (long) or below 30 (short). The bot tells you.
 - Backtest (SPY daily, 2008–2021): about 25 trades a year, ~63% winners, profit factor 1.4; all 48 parameter combinations tested were profitable. Doesn't work on gold, EURUSD or BTC.
+
+### Bitcoin trend rules (BTCUSD, long only)
+- Hold while the daily close (00:00 UTC = 5:45am Nepal) is above the 50-day average. Go to cash when it closes below. Never short.
+- No stop loss or take profit: the average is the exit.
+- Size: position value at most 15% of the account, no leverage. Bitcoin trend still had a −60% drawdown.
+- Backtest 2017–2025: Sharpe 1.30 vs 1.17 for holding, worst fall −62% vs −83%, ~8 trades a year, ~30% winners (a few big trends pay for many small losses).
 
 ### Turn of the Month rules (US500 only)
 - Buy at the open after the 5th-last trading day of the month.

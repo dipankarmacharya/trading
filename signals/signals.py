@@ -15,6 +15,9 @@
 5. Turn of the Month on the S&P 500: buy the open after the 5th-last trading day of the month,
    sell the open after the 3rd trading day of the next month. 5% emergency stop.
 
+6. Bitcoin trend (long only): hold BTCUSD while the daily close is above its 50-day average,
+   cash when below. Checked daily ~6:07am Nepal. Position value max 15% of account, no leverage.
+
 Broker time = New York time + 7h (GMT+2 winter / GMT+3 summer, standard for MT brokers).
 Data: Yahoo Finance via yfinance (free, can occasionally fail or differ slightly from your broker).
 """
@@ -41,6 +44,7 @@ MT5_NAME = {
     "Dow 30": "US30",
     "Nasdaq 100": "NAS100",
     "S&P 500": "US500",
+    "Bitcoin": "BTCUSD",
 }
 
 
@@ -496,6 +500,58 @@ def tom_message(now_utc: datetime, test: bool = False) -> str | None:
         "\n\nUse the % on your own MT5 price."
 
 
+# ---------------------------------------------------------------- Bitcoin trend (long only)
+BTC_SYMBOL = ("Bitcoin", "BTC-USD")
+BTC_SMA = 50                 # hold while the daily close is above the 50-day average, cash when below
+BTC_MAX_ACCOUNT_PCT = 15     # position value at most this % of the account, no leverage
+
+
+def btc_state(c: pd.Series) -> dict:
+    sma = c.rolling(BTC_SMA).mean()
+    above = c > sma
+    now, before = bool(above.iloc[-1]), bool(above.iloc[-2])
+    since = above[above != now].index
+    start = above.index[0] if len(since) == 0 else above.index[above.index > since[-1]][0]
+    return dict(state={(True, False): "buy", (False, True): "sell"}.get((now, before), "long" if now else "flat"),
+                close=c.iloc[-1], sma=sma.iloc[-1], since=start)
+
+
+def btc_message(now_utc: datetime, test: bool = False) -> str | None:
+    name, sym = BTC_SYMBOL
+    lab = label(name)
+    title = f"Bitcoin trend (above {BTC_SMA}-day average)"
+    try:
+        df = fetch(sym, "1y", "1d")
+        c = df["Close"].dropna()
+        c.index = c.index.tz_localize(None) if c.index.tz is not None else c.index
+        c = c[c.index.normalize() < pd.Timestamp(now_utc).tz_convert("UTC").tz_localize(None).normalize()]
+        s = btc_state(c)
+    except Exception as e:
+        return header(title, [name], test) + f"\n{lab}: couldn't get data ({e}). Check by hand."
+    gap = (s["close"] / s["sma"] - 1) * 100
+    size = (f"\n  Size: position value at most {BTC_MAX_ACCOUNT_PCT}% of your account, no leverage "
+            f"(Bitcoin can fall 60%+).")
+    if s["state"] == "buy":
+        body = (f"{lab}: BUY now (as soon as you see this).\n"
+                f"  This morning's daily close {s['close']:,.0f} went above the {BTC_SMA}-day average {s['sma']:,.0f}.\n"
+                f"  No stop loss and no take profit: hold until I send CLOSE." + size)
+    elif s["state"] == "sell":
+        body = (f"{lab}: CLOSE your long now. This morning's daily close {s['close']:,.0f} fell below "
+                f"the {BTC_SMA}-day average {s['sma']:,.0f}. Stay in cash until the next BUY.")
+    elif s["since"] == c.index[-2]:          # repeat yesterday's signal once, in case a run was missed
+        body = (f"{lab}: reminder, yesterday's signal was "
+                f"{'BUY (hold until I send CLOSE)' if s['state'] == 'long' else 'CLOSE (stay in cash)'}. "
+                f"If you already did it, ignore this." + (size if s["state"] == "long" else ""))
+    else:
+        if not test:
+            return None
+        body = (f"{lab}: {'HOLD long' if s['state'] == 'long' else 'stay in cash'} "
+                f"(since {s['since']:%d %b}; close {s['close']:,.0f} is {gap:+.1f}% vs the {BTC_SMA}-day average).")
+    return header(title, [name], test) + "\n" + body + \
+        "\n\nBased on the daily close at 5:45am Nepal time (Yahoo BTC-USD). " \
+        "If BTCUSD is closed on MT5 at the weekend, act when it opens."
+
+
 # ---------------------------------------------------------------- main
 def main() -> None:
     now = datetime.now(timezone.utc)
@@ -505,7 +561,7 @@ def main() -> None:
     bnow = broker_now(now)
     jobs = []
     if test:
-        jobs = ["usdjpy", "tt", "rsi2", "keltner", "tom"]
+        jobs = ["usdjpy", "tt", "rsi2", "keltner", "tom", "btc"]
     else:
         if now.weekday() in (1, 2, 3, 4, 5) and now.hour == 1:
             jobs.append("rsi2")
@@ -513,6 +569,8 @@ def main() -> None:
             jobs.append("tom")
         if bnow.dayofweek <= 4 and bnow.hour == 6:
             jobs.append("usdjpy")
+        if now.hour == 0:                                  # every day ~6:07am Nepal (Bitcoin trades 7 days)
+            jobs.append("btc")
         if now.weekday() == 5 and now.hour == 2:          # only the 02:xx run (01:30 run is RSI(2))
             jobs.append("tt")
         if now.weekday() == 1 and now.hour >= 12:
@@ -524,9 +582,9 @@ def main() -> None:
         try:
             if job == "usdjpy":
                 send(usdjpy_message(now, test))
-            elif job in ("rsi2", "keltner", "tom"):
+            elif job in ("rsi2", "keltner", "tom", "btc"):
                 msg = {"rsi2": rsi2_message, "keltner": keltner_message,
-                       "tom": tom_message}[job](now, test)
+                       "tom": tom_message, "btc": btc_message}[job](now, test)
                 if msg:
                     send(msg)
             else:
