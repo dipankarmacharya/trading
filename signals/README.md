@@ -9,6 +9,16 @@ Runs free on GitHub Actions. Your computer can be off.
 | Tuesday ~8:45pm | Reminder to sell, only if there was a signal |
 | Tue–Sat ~7:15am | RSI(2) pullback on the Nasdaq 100 and S&P 500: buy signal, daily hold/take-profit update, or exit notice. No message on quiet days. |
 
+| Tue–Sat ~7:15am | Keltner (Kevin Davey S&P algo) on US500: buy/short signal, hold, close or stop notice. No message on quiet days. |
+
+### Keltner rules (US500 only)
+- Keltner channel = 5-day average ± 0.5 × ATR(5). "Keltner stochastic" = where the close sits in it, 0 (bottom) to 100 (top).
+- **Buy** at the next open when the close is above the close 100 days ago and the stochastic is below 30.
+- **Short** at the next open when the close is below the close 50 days ago and the stochastic is above 70.
+- **Stop loss**: longs 4 × ATR(14), shorts 1 × ATR(14). The message gives it as a % of price.
+- **Exit** at the next open when the stochastic goes above 70 (long) or below 30 (short). The bot tells you.
+- Backtest (SPY daily, 2008–2021): about 25 trades a year, ~63% winners, profit factor 1.4; all 48 parameter combinations tested were profitable. Doesn't work on gold, EURUSD or BTC.
+
 ### RSI(2) pullback rules
 - **Buy** at the next US open (~8:15pm Nepal in winter, ~7:15pm in summer) when RSI(2) closes below 10 and the index is above its 200-day EMA.
 - **Stop loss** 5% below your fill.
