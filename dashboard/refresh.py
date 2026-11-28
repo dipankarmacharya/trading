@@ -1,10 +1,10 @@
 """Build fresh dashboard data files. Run from the repo root on any branch:
-   python dashboard/refresh.py  -> writes /tmp/dash_out/{signals,positions,runs}.json and prints a summary.
+   python dashboard/refresh.py  -> writes /home/claude/dash_out/{signals,positions,runs}.json and prints a summary.
 Steps: sync bot code from main into the dashboard-data branch, push to trigger the replay workflow
 (GitHub can reach Yahoo), read its JSON, read the signal bot's run logs, write the files."""
 import json, os, re, subprocess, sys, time
 R = "dipankarmacharya/trading"
-OUT = "/tmp/dash_out"; os.makedirs(OUT, exist_ok=True)
+OUT = "/home/claude/dash_out"; os.makedirs(OUT, exist_ok=True)
 def sh(cmd, check=True):
     r = subprocess.run(cmd, shell=True, capture_output=True, text=True)
     if check and r.returncode: sys.exit(f"FAILED: {cmd}\n{r.stdout}\n{r.stderr}")
