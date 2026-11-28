@@ -23,12 +23,15 @@ def ev(strategy, market, day, action, detail=""):
 
 W = 520
 START = str((pd.Timestamp.utcnow() - pd.Timedelta(days=760)).date())
-data = {s: get(s) for s in ("^GSPC", "^NDX", "^DJI")}
+data = {s: get(s) for s in ("^GSPC", "^NDX", "^DJI", "^GDAXI")}
 
 for strat, syms, fn, mapping in (
         ("RSI(2) pullback", {"NAS100": "^NDX", "US500": "^GSPC"}, S.rsi2_state, {"new": "BUY", "closed": "CLOSE"}),
         ("Keltner (Davey)", {"US500": "^GSPC"}, S.keltner_state, {"new": "ENTER", "exit": "CLOSE", "stopped": "STOPPED"}),
-        ("Turn of the Month", {"US500": "^GSPC"}, S.tom_state, {"new": "BUY", "exit": "CLOSE", "stopped": "STOPPED"})):
+        ("Turn of the Month", {"US500": "^GSPC"}, S.tom_state, {"new": "BUY", "exit": "CLOSE", "stopped": "STOPPED"}),
+        *([("Keltner DAX", {"GER40": "^GDAXI"}, lambda d: S.keltner_state(d, long_only=True),
+            {"new": "BUY", "exit": "CLOSE", "stopped": "STOPPED"})]
+          if hasattr(S, "keltner_dax_message") else [])):
     for mkt, sym in syms.items():
         d = data[sym]
         prev = None
