@@ -10,8 +10,9 @@ Runs free on GitHub Actions. Your computer can be off.
 | Tue–Sat ~7:15am | RSI(2) pullback on the Nasdaq 100 and S&P 500: buy signal, daily hold/take-profit update, or exit notice. No message on quiet days. |
 
 | Tue–Sat ~7:15am | Keltner (Kevin Davey S&P algo) on US500: buy/short signal, hold, close or stop notice. No message on quiet days. |
-| Tue–Sat ~7:15am | IBS on US500 and NAS100: buy, hold, close or stop notice. No message on quiet days. |
 | Tue–Sat ~7:15am | Turn of the Month on US500: buy, hold, close or stop notice. No message on quiet days. |
+| Tue–Sat ~7:15am | Sharp drop (1-day trade) on US500 and NAS100: BUY at tonight's open and SELL at the next open, or a SELL reminder. No message on quiet days. |
+| Every day ~6:07am | Bitcoin trend on BTCUSD: BUY or CLOSE when the trend flips (about 9 times a year), plus a one-time reminder the next day. |
 
 ### Keltner rules (US500 only)
 - Keltner channel = 5-day average ± 0.5 × ATR(5). "Keltner stochastic" = where the close sits in it, 0 (bottom) to 100 (top).
@@ -21,13 +22,17 @@ Runs free on GitHub Actions. Your computer can be off.
 - **Exit** at the next open when the stochastic goes above 70 (long) or below 30 (short). The bot tells you.
 - Backtest (SPY daily, 2008–2021): about 25 trades a year, ~63% winners, profit factor 1.4; all 48 parameter combinations tested were profitable. Doesn't work on gold, EURUSD or BTC.
 
-### IBS rules (US500 and NAS100)
-- IBS = (close − low) / (high − low) of the US cash session (9:30am–4pm New York). 0 = closed at the low, 1 = at the high.
-- Buy at the next US open (~8:15pm Nepal in winter) when IBS < 0.2.
-- Close at the next open after a day with IBS > 0.8. Typical hold 2–4 days.
-- Emergency stop 5% below your fill.
-- Your MT5 daily candle covers ~23 hours, so its IBS is different. Follow the bot, not the chart.
-- Backtest SPY 2008–2021, open to open with costs: about 27 trades a year, 66% winners, +9.2% a year, 13 of 14 years positive, worst drawdown −21%.
+### Sharp drop rules (US500 and NAS100, 1-day trade)
+- Signal when the US close is more than 2.5 x the 25-day average daily range (high − low) below the 10-day high, and the close is in the bottom 30% of the day's range.
+- Buy at the next US open (~8:15pm Nepal in winter), sell at the following open. If a new signal comes while holding, hold one more day.
+- No stop. Worst single trade since 2008 was about −9% (S&P) / −11% (Nasdaq) in crash gaps, so size moderately.
+- Backtest 2008–Nov 2026, open to open with costs: ~25 trades a year per index, PF ~1.5 both before and after 2022, all 27 nearby settings profitable; last 12 months about +9–10% per index. About 70% of signals come on days RSI(2) doesn't trigger.
+
+### Bitcoin trend rules (BTCUSD, long only)
+- Hold while the daily close (00:00 UTC = 5:45am Nepal) is above the 50-day average. Go to cash when it closes below. Never short.
+- No stop loss or take profit: the average is the exit.
+- Size: position value at most 15% of the account, no leverage. Bitcoin trend still had a −60% drawdown.
+- Backtest 2017–2025: Sharpe 1.30 vs 1.17 for holding, worst fall −62% vs −83%, ~8 trades a year, ~30% winners (a few big trends pay for many small losses).
 
 ### Turn of the Month rules (US500 only)
 - Buy at the open after the 5th-last trading day of the month.
