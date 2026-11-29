@@ -5,7 +5,8 @@ def mfi_from(etf, idx_sym, n):
     q = dl(etf, "1999-01-01"); ix = get(idx_sym).reindex(q.index).dropna(); q = q.reindex(ix.index)
     tp = (q.High + q.Low + q.Close) / 3; mf = tp * q.Volume
     pos = mf.where(tp > tp.shift(), 0).rolling(n).sum(); neg = mf.where(tp < tp.shift(), 0).rolling(n).sum()
-    return ix, (100 - 100 / (1 + pos / neg.replace(0, np.nan))).values
+    r = 100 - 100 / (1 + pos / neg.replace(0, np.nan)); r = r.where(neg > 0, 100.0).where((pos > 0) | (neg > 0), 50.0)
+    return ix, r.values
 def sim(d, sig, ex, cost, trend=True, maxd=10):
     O, L, C = d.Open.values, d.Low.values, d.Close.values; sma = d.Close.rolling(200).mean().values; out = []; i = 200; n = len(d)
     while i < n - 2:
