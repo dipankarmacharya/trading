@@ -21,7 +21,7 @@ def rsi2_var(d, cost, exit_mode="rsi50", scale=False, stop=.05, maxd=10):
             j += 1
         w = sum(w for _, w in legs)
         ret = sum(wt * (px / p - 1) for p, wt in legs) - cost * (len(legs))   # each leg pays spread
-        out.append((d.index[i], ret, j - i, w))
+        out.append((d.index[i], ret, j - i, w)); i = j
     return trades_df(out)
 rows = []
 for s in ("^GSPC", "^NDX"):
