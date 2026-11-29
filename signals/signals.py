@@ -22,6 +22,7 @@
    25-day average range below the 10-day high and in the bottom 30% of the day's range,
    buy the next US open and sell the open after.
 
+9. Double-5 (Connors) on NAS100, half size; RSI(2) on NAS100 also half size.
 8. Turnaround Tuesday on the DAX (GER40): same rule, buy Monday's DAX open, sell Tuesday's DAX close.
    Half size when the US version fires the same week.
 7. Keltner long-only on the DAX (GER40), same rules as 4 but buys only. Signals in the morning,
@@ -238,6 +239,7 @@ RSI2_ENTRY = 10          # buy when RSI(2) is below this
 RSI2_EMA = 200           # only when the close is above this EMA
 RSI2_STOP_PCT = 5.0
 RSI2_MAX_DAYS = 10
+RSI2_HALF = {"Nasdaq 100"}   # NAS100 shares its slot with Double-5: half size each
 
 
 def rsi2_state(df: pd.DataFrame) -> dict:
@@ -339,7 +341,8 @@ def rsi2_message(now_utc: datetime, test: bool = False) -> str | None:
             anything = True
             day = next_session(last_day)
             lines.append(
-                f"{label(name)}: BUY at the open, {us_open_npt(day)} Nepal time.\n"
+                f"{label(name)}: BUY at the open, {us_open_npt(day)} Nepal time"
+                f"{' (HALF size: NAS100 is split with Double-5)' if name in RSI2_HALF else ''}.\n"
                 f"  RSI(2) {s['rsi']:.1f} < {RSI2_ENTRY}, close {s['close']:,.1f} above EMA{RSI2_EMA} {s['ema']:,.1f}.\n"
                 f"  Stop loss: {RSI2_STOP_PCT:.0f}% below your fill price.\n"
                 f"  Take profit: {(s['tp'] / s['close'] - 1) * 100:+.2f}% from yesterday's close (index {s['tp']:,.1f}). It moves: I'll send a new level each morning while you're in.")
@@ -373,6 +376,83 @@ def rsi2_message(now_utc: datetime, test: bool = False) -> str | None:
     return header("RSI(2) pullback", RSI2_SYMBOLS, test) + "\n" + "\n".join(lines) + (
         "\n\nLevels are from the cash index (Yahoo). Your MT5 price can be a bit different, "
         "so use the % distances on your own price.")
+
+
+# ---------------------------------------------------------------- Double-5 (Larry Connors, QS version) on NAS100
+D5_SYMBOL = ("Nasdaq 100", "^NDX")
+D5_N = 5                 # buy when the close is the lowest close of the last 5 days...
+D5_SMA = 200             # ...and above the 200-day simple average
+D5_STOP_PCT = 5.0
+D5_MAX_DAYS = 10
+
+
+def d5_state(df: pd.DataFrame) -> dict:
+    """Replay Double-5 over completed daily bars. Entry next open after a signal close; exit at the next open after
+    a close at the 5-day high, after 10 days, or at the 5% stop. Returns the state after the last bar."""
+    c = df["Close"]
+    sma = c.rolling(D5_SMA).mean()
+    lo, hi = c.rolling(D5_N).min(), c.rolling(D5_N).max()
+    sig = ((c <= lo) & (c > sma)).values
+    O, L, C, HI = df["Open"].values, df["Low"].values, c.values, hi.values
+    n, i, last = len(df), D5_SMA, None
+    while i < n:
+        if not sig[i]:
+            i += 1
+            continue
+        if i == n - 1:
+            return dict(state="new", close=C[i], low5=lo.iloc[i], sma=sma.iloc[i])
+        e = O[i + 1]
+        stop = e * (1 - D5_STOP_PCT / 100)
+        j = i + 1
+        while True:
+            day_no = j - i
+            if L[j] <= stop:
+                last = dict(how="stop loss", px=min(O[j], stop), exit_day=df.index[j], entry=e)
+                break
+            if C[j] >= HI[j] or day_no >= D5_MAX_DAYS:
+                why = "5-day high close" if C[j] >= HI[j] else f"{D5_MAX_DAYS}-day time exit"
+                if j == n - 1:
+                    return dict(state="exit", why=why, entry=e, entry_day=df.index[i + 1], close=C[j])
+                last = dict(how=why, px=O[j + 1], exit_day=df.index[j + 1], entry=e)
+                j += 1
+                break
+            if j == n - 1:
+                return dict(state="open", entry=e, entry_day=df.index[i + 1], day_no=day_no, close=C[j], high5=HI[j])
+            j += 1
+        i = j + 1 if last["exit_day"] != df.index[j] else j
+    if last and last["exit_day"] == df.index[-1] and last["how"] == "stop loss":
+        return dict(state="stopped", **last)
+    return dict(state="flat", close=C[-1], low5=lo.iloc[-1], sma=sma.iloc[-1])
+
+
+def d5_message(now_utc: datetime, test: bool = False) -> str | None:
+    name, sym = D5_SYMBOL
+    lab = label(name)
+    try:
+        df = completed_daily(sym, now_utc)
+        s = d5_state(df)
+    except Exception as e:
+        return header("Double-5 (Connors) on NAS100", [name], test) + f"\n{lab}: couldn't get data ({e}). Check by hand."
+    day = us_open_npt(next_session(df.index[-1].normalize()))
+    if s["state"] == "new":
+        body = (f"{lab}: BUY at the open, {day} Nepal time (HALF size: NAS100 is split with RSI(2)).\n"
+                f"  Close {s['close']:,.1f} is the lowest close of the last {D5_N} days and above SMA{D5_SMA} {s['sma']:,.1f}.\n"
+                f"  Stop loss: {D5_STOP_PCT:.0f}% below your fill. No take profit: I'll tell you when to close.")
+    elif s["state"] == "exit":
+        pct = (s["close"] / s["entry"] - 1) * 100
+        body = f"{lab}: CLOSE at the open, {day} Nepal time ({s['why']}; {pct:+.2f}% so far from ~{s['entry']:,.1f})."
+    elif s["state"] == "open":
+        pct = (s["close"] / s["entry"] - 1) * 100
+        body = (f"{lab}: HOLD (day {s['day_no']} of {D5_MAX_DAYS}, bought {s['entry_day']:%a %d %b} ~{s['entry']:,.1f}, {pct:+.2f}%).\n"
+                f"  Close signal comes when the index closes at a {D5_N}-day high (now {s['high5']:,.1f}). Stop stays {D5_STOP_PCT:.0f}% below your fill.")
+    elif s["state"] == "stopped":
+        body = f"{lab}: stop loss was hit yesterday ({(s['px'] / s['entry'] - 1) * 100:+.2f}%). If yours is still open, close it."
+    else:
+        if not test:
+            return None
+        body = f"{lab}: no trade (close {s['close']:,.1f}, {D5_N}-day low {s['low5']:,.1f}, SMA{D5_SMA} {s['sma']:,.1f})."
+    return header("Double-5 (Connors) on NAS100", [name], test) + "\n" + body + \
+        "\n\nLevels are from the cash index (Yahoo). Use the % on your own MT5 price."
 
 
 # ---------------------------------------------------------------- Keltner (Kevin Davey ES algo)
@@ -708,10 +788,11 @@ def main() -> None:
     bnow = broker_now(now)
     jobs = []
     if test:
-        jobs = ["usdjpy", "tt", "rsi2", "keltner", "keltner_dax", "tom", "btc", "drop"]
+        jobs = ["usdjpy", "tt", "rsi2", "d5", "keltner", "keltner_dax", "tom", "btc", "drop"]
     else:
         if now.weekday() in (1, 2, 3, 4, 5) and now.hour == 1:
             jobs.append("rsi2")
+            jobs.append("d5")
             jobs.append("keltner")
             jobs.append("keltner_dax")
             jobs.append("tom")
@@ -731,8 +812,8 @@ def main() -> None:
         try:
             if job == "usdjpy":
                 send(usdjpy_message(now, test))
-            elif job in ("rsi2", "keltner", "keltner_dax", "tom", "btc", "drop"):
-                msg = {"rsi2": rsi2_message, "keltner": keltner_message, "keltner_dax": keltner_dax_message,
+            elif job in ("rsi2", "d5", "keltner", "keltner_dax", "tom", "btc", "drop"):
+                msg = {"rsi2": rsi2_message, "d5": d5_message, "keltner": keltner_message, "keltner_dax": keltner_dax_message,
                        "tom": tom_message, "btc": btc_message, "drop": drop_message}[job](now, test)
                 if msg:
                     send(msg)

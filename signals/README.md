@@ -23,6 +23,12 @@ Runs free on GitHub Actions. Your computer can be off.
 - **Exit** at the next open when the stochastic goes above 70 (long) or below 30 (short). The bot tells you.
 - Backtest (SPY daily, 2008–2021): about 25 trades a year, ~63% winners, profit factor 1.4; all 48 parameter combinations tested were profitable. Doesn't work on gold, EURUSD or BTC.
 
+### Double-5 (Larry Connors) on NAS100, half size
+- Buy at the next US open when the Nasdaq 100's close is the **lowest close of the last 5 days** and above its **200-day simple average**.
+- Close at the next open after a close at a **5-day high**, or after 10 days. 5% emergency stop.
+- NAS100 is **split**: Double-5 and RSI(2) each trade at **half size** (RSI(2) on US500 stays full size).
+- Why: replaying the bot's exact RSI(2) showed NAS100 RSI(2) was weak 2008–21 (PF 1.12, 0.95 without its 5 best trades) though strong since 2022 (2.32). Double-5 on NAS100: PF 1.43 / 1.41 before/after 2022, 1.28 / 1.07 without the 5 best, ~16 trades/yr; monthly correlation with RSI(2) only 0.18, so the two halves diversify each other. On US500 the exact RSI(2) is excellent (PF 1.74 / 2.73, max DD −5.5%) and is kept.
+
 ### Turnaround Tuesday on the DAX (GER40)
 - Same rule as the US version: if the DAX's Friday close is below its 25-day average, **buy at Monday's DAX open** (09:00 Frankfurt, ~1:45pm Nepal in winter / ~12:45pm summer) and **sell at Tuesday's DAX close** (17:30 Frankfurt, ~10:15pm / ~9:15pm Nepal). 5% emergency stop. Skipped if Monday is a German holiday.
 - Sent in the same Saturday message as the US check; the Tuesday-evening reminder covers it too.
