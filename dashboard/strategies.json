@@ -108,7 +108,7 @@
   "name": "Double-5 (NAS100)",
   "family": "Mean reversion",
   "markets": "NAS100",
-  "status": "Pending merge",
+  "status": "Live",
   "schedule": "Tue–Sat ~7:22am",
   "trades_per_yr": 16,
   "pf_before": 1.43,
