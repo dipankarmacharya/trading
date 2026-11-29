@@ -1,5 +1,5 @@
 """VIX stretch: practical entries (next US open, ~20:15 Nepal) + overlap with the live RSI2 (US500) / Double-5 (NAS100)."""
-exec(open("backtest/rsi2_exact.py").read().split("rows = []")[0])
+exec(open("backtest/rsi2_exact.py").read().split("\nrows = []\nfor s in")[0])
 import warnings; warnings.filterwarnings("ignore")
 import numpy as np, pandas as pd, yfinance as yf
 vix = yf.download("^VIX", start="2003-01-01", auto_adjust=False, progress=False)
