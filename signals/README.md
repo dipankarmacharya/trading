@@ -41,6 +41,11 @@ Runs free on GitHub Actions. Your computer can be off.
 - Use the **GER40** symbol on MT5 (not GER40.daily).
 - Backtest (DAX daily, 2008–Nov 2026, open-to-open, 4bp costs): ~18 trades a year, held ~6 days. PF 1.37 (2008–21) and 1.78 (2022–now), still 1.25 / 1.45 without the 5 best trades; max drawdown −18% / −7%; profitable 9/14 and 5/5 years. 27 of 36 nearby settings profitable in both periods without their best trades (weak only with a 50-day trend lookback). Monthly correlation with the US500 Keltner 0.29. The long+short version and RSI(2) did not hold up on the DAX.
 
+### Crypto trend: Bitcoin + Ethereum (half each)
+- Same rule on both coins: hold while the daily close is above the 50-day average, cash when below. No stop, no target.
+- The crypto slot is split 50/50: each coin's position value is at most 7.5% of the account (15% in total, as before), no leverage.
+- Why: Ethereum on the same rule since 2022 had Sharpe 0.68 vs 0.10 for holding it (max DD −43% vs −74%). BTC+ETH 50/50 vs BTC alone: Sharpe 1.44 → 1.46 (2018–21) and 0.74 → 0.78 (2022–now); max drawdown −54% → −49% and −50% → −41%. Correlation of the two trend streams 0.67, so the gain is modest.
+
 ### Sharp drop rules (US500 and NAS100, 1-day trade)
 - Signal when the US close is more than 2.5 x the 25-day average daily range (high − low) below the 10-day high, and the close is in the bottom 30% of the day's range.
 - Buy at the next US open (~8:15pm Nepal in winter), sell at the following open. If a new signal comes while holding, hold one more day.

@@ -15,7 +15,7 @@
 5. Turn of the Month on the S&P 500: buy the open after the 5th-last trading day of the month,
    sell the open after the 3rd trading day of the next month. 5% emergency stop.
 
-6. Bitcoin trend (long only): hold BTCUSD while the daily close is above its 50-day average,
+6. Crypto trend (long only), Bitcoin + Ethereum half each: hold BTCUSD / ETHUSD while the daily close is above its 50-day average,
    cash when below. Checked daily ~6:07am Nepal. Position value max 15% of account, no leverage.
 
 7. Sharp drop, 1-day trade on the S&P 500 and Nasdaq 100: when the close is more than 2.5 x the
@@ -55,6 +55,7 @@ MT5_NAME = {
     "Nasdaq 100": "NAS100",
     "S&P 500": "US500",
     "Bitcoin": "BTCUSD",
+    "Ethereum": "ETHUSD",
     "DAX 40": "GER40",
 }
 
@@ -693,40 +694,53 @@ def btc_state(c: pd.Series) -> dict:
                 close=c.iloc[-1], sma=sma.iloc[-1], since=start)
 
 
+CRYPTO_SYMBOLS = [("Bitcoin", "BTC-USD"), ("Ethereum", "ETH-USD")]   # the crypto slot is split 50/50
+
+
 def btc_message(now_utc: datetime, test: bool = False) -> str | None:
-    name, sym = BTC_SYMBOL
-    lab = label(name)
-    title = f"Bitcoin trend (above {BTC_SMA}-day average)"
-    try:
-        df = fetch(sym, "1y", "1d")
-        c = df["Close"].dropna()
-        c.index = c.index.tz_localize(None) if c.index.tz is not None else c.index
-        c = c[c.index.normalize() < pd.Timestamp(now_utc).tz_convert("UTC").tz_localize(None).normalize()]
-        s = btc_state(c)
-    except Exception as e:
-        return header(title, [name], test) + f"\n{lab}: couldn't get data ({e}). Check by hand."
-    gap = (s["close"] / s["sma"] - 1) * 100
-    size = (f"\n  Size: position value at most {BTC_MAX_ACCOUNT_PCT}% of your account, no leverage "
-            f"(Bitcoin can fall 60%+).")
-    if s["state"] == "buy":
-        body = (f"{lab}: BUY now (as soon as you see this).\n"
-                f"  This morning's daily close {s['close']:,.0f} went above the {BTC_SMA}-day average {s['sma']:,.0f}.\n"
-                f"  No stop loss and no take profit: hold until I send CLOSE." + size)
-    elif s["state"] == "sell":
-        body = (f"{lab}: CLOSE your long now. This morning's daily close {s['close']:,.0f} fell below "
-                f"the {BTC_SMA}-day average {s['sma']:,.0f}. Stay in cash until the next BUY.")
-    elif s["since"] == c.index[-2]:          # repeat yesterday's signal once, in case a run was missed
-        body = (f"{lab}: reminder, yesterday's signal was "
-                f"{'BUY (hold until I send CLOSE)' if s['state'] == 'long' else 'CLOSE (stay in cash)'}. "
-                f"If you already did it, ignore this." + (size if s["state"] == "long" else ""))
-    else:
-        if not test:
-            return None
-        body = (f"{lab}: {'HOLD long' if s['state'] == 'long' else 'stay in cash'} "
-                f"(since {s['since']:%d %b}; close {s['close']:,.0f} is {gap:+.1f}% vs the {BTC_SMA}-day average).")
-    return header(title, [name], test) + "\n" + body + \
-        "\n\nBased on the daily close at 5:45am Nepal time (Yahoo BTC-USD). " \
-        "If BTCUSD is closed on MT5 at the weekend, act when it opens."
+    """Trend rule on Bitcoin and Ethereum, half size each (crypto slot split 50/50)."""
+    title = f"Crypto trend: Bitcoin + Ethereum (above {BTC_SMA}-day average)"
+    names = [n for n, _ in CRYPTO_SYMBOLS]
+    half = BTC_MAX_ACCOUNT_PCT / 2
+    size = (f"\n  Size: HALF of your crypto slot, position value at most {half:g}% of your account, no leverage "
+            f"(crypto can fall 60%+).")
+    lines, anything = [], False
+    today = pd.Timestamp(now_utc).tz_convert("UTC").tz_localize(None).normalize()
+    for name, sym in CRYPTO_SYMBOLS:
+        lab = label(name)
+        try:
+            df = fetch(sym, "1y", "1d")
+            c = df["Close"].dropna()
+            c.index = c.index.tz_localize(None) if c.index.tz is not None else c.index
+            c = c[c.index.normalize() < today]
+            st = btc_state(c)
+        except Exception as e:
+            lines.append(f"{lab}: couldn't get data ({e}). Check by hand.")
+            anything = True
+            continue
+        gap = (st["close"] / st["sma"] - 1) * 100
+        if st["state"] == "buy":
+            anything = True
+            lines.append(f"{lab}: BUY now (as soon as you see this).\n"
+                         f"  This morning's daily close {st['close']:,.0f} went above the {BTC_SMA}-day average {st['sma']:,.0f}.\n"
+                         f"  No stop loss and no take profit: hold until I send CLOSE." + size)
+        elif st["state"] == "sell":
+            anything = True
+            lines.append(f"{lab}: CLOSE your long now. This morning's daily close {st['close']:,.0f} fell below "
+                         f"the {BTC_SMA}-day average {st['sma']:,.0f}. Stay in cash until the next BUY.")
+        elif st["since"] == c.index[-2]:      # repeat yesterday's signal once, in case a run was missed
+            anything = True
+            lines.append(f"{lab}: reminder, yesterday's signal was "
+                         f"{'BUY (hold until I send CLOSE)' if st['state'] == 'long' else 'CLOSE (stay in cash)'}. "
+                         f"If you already did it, ignore this." + (size if st["state"] == "long" else ""))
+        else:
+            lines.append(f"{lab}: {'HOLD long' if st['state'] == 'long' else 'stay in cash'} "
+                         f"(since {st['since']:%d %b}; close {st['close']:,.0f} is {gap:+.1f}% vs the {BTC_SMA}-day average).")
+    if not anything and not test:
+        return None
+    return header(title, names, test) + "\n" + "\n".join(lines) + \
+        "\n\nBased on the daily close at 5:45am Nepal time (Yahoo BTC-USD / ETH-USD). " \
+        "Each coin is half of the crypto slot. If the CFD is closed on MT5 at the weekend, act when it opens."
 
 
 # ---------------------------------------------------------------- Sharp drop, 1-day hold (Quantified Strategies overnight #1)
