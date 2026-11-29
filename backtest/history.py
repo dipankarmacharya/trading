@@ -76,18 +76,20 @@ for mkt, sym in ({"US500": "^GSPC", "NAS100": "^NDX"} if hasattr(S, "drop_signal
     out["state"][f"Sharp drop (1-day)|{mkt}"] = {
         "state": "signal" if sig.iloc[-1] else ("sell" if sig.iloc[-2] else "flat"), "asof": str(d.index[-1].date())}
 
-b = get("BTC-USD", "2023-06-01").Close
-sma = b.rolling(S.BTC_SMA).mean()
-above = b > sma
-for i in range(above.index.searchsorted(pd.Timestamp(START)), len(above)):
-    t = above.index[i]
-    if above.iloc[i] and not above.iloc[i - 1]:
-        ev("Bitcoin trend", "BTCUSD", t, "BUY", f"close {b.iloc[i]:,.0f} > SMA50 {sma.iloc[i]:,.0f}")
-    if not above.iloc[i] and above.iloc[i - 1]:
-        ev("Bitcoin trend", "BTCUSD", t, "CLOSE", f"close {b.iloc[i]:,.0f} < SMA50 {sma.iloc[i]:,.0f}")
-out["state"]["Bitcoin trend|BTCUSD"] = {"state": "long" if above.iloc[-1] else "cash",
-                                        "asof": str(b.index[-1].date()),
-                                        "gap_pct": round(float(b.iloc[-1] / sma.iloc[-1] - 1) * 100, 1)}
+for csym, cmkt in (("BTC-USD", "BTCUSD"), ("ETH-USD", "ETHUSD")):
+    if cmkt == "ETHUSD" and not hasattr(S, "CRYPTO_SYMBOLS"): continue
+    b = get(csym, "2023-06-01").Close
+    sma = b.rolling(S.BTC_SMA).mean()
+    above = b > sma
+    for i in range(above.index.searchsorted(pd.Timestamp(START)), len(above)):
+        t = above.index[i]
+        if above.iloc[i] and not above.iloc[i - 1]:
+            ev("Bitcoin trend", cmkt, t, "BUY", f"close {b.iloc[i]:,.0f} > SMA50 {sma.iloc[i]:,.0f}")
+        if not above.iloc[i] and above.iloc[i - 1]:
+            ev("Bitcoin trend", cmkt, t, "CLOSE", f"close {b.iloc[i]:,.0f} < SMA50 {sma.iloc[i]:,.0f}")
+    out["state"][f"Bitcoin trend|{cmkt}"] = {"state": "long" if above.iloc[-1] else "cash",
+                                            "asof": str(b.index[-1].date()),
+                                            "gap_pct": round(float(b.iloc[-1] / sma.iloc[-1] - 1) * 100, 1)}
 
 out["state"]["USDJPY morning breakout|USDJPY"] = {"state": "daily", "asof": str(pd.Timestamp.utcnow().date())}
 out["events"].sort(key=lambda e: e["date"])

@@ -42,8 +42,8 @@ for k, v in H["state"].items():
     if "gap_pct" in v: note += f" ({v['gap_pct']:+.1f}% vs 50-day avg)"
     pos.append(dict(strategy_id=name_map[st], strategy=st, market=mk, state=v["state"],
                     active=v["state"] in ("new", "open", "signal", "sell", "long", "exit"), note=note, asof=v["asof"]))
-HEAD_RE = r"^(\[TEST\] )?(USDJPY morning breakout|Turnaround Tuesday|RSI\(2\) pullback|Keltner|Turn of the Month|Bitcoin trend|Sharp drop|IBS)"
-pretty = {"Keltner": "Keltner", "IBS": "IBS (since removed)"}
+HEAD_RE = r"^(\[TEST\] )?(USDJPY morning breakout|Turnaround Tuesday|RSI\(2\) pullback|Double-5|Keltner|Turn of the Month|Bitcoin trend|Crypto trend|Sharp drop|IBS)"
+pretty = {"Keltner": "Keltner", "IBS": "IBS (since removed)", "Crypto trend": "Crypto trend (BTC+ETH)"}
 runs = []
 for r in json.loads(sh(f"gh run list -R {R} -w signals.yml -L 60 --json databaseId,createdAt,event,conclusion")):
     if r["conclusion"] != "success": continue
