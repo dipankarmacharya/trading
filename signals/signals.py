@@ -22,6 +22,8 @@
    25-day average range below the 10-day high and in the bottom 30% of the day's range,
    buy the next US open and sell the open after.
 
+8. Turnaround Tuesday on the DAX (GER40): same rule, buy Monday's DAX open, sell Tuesday's DAX close.
+   Half size when the US version fires the same week.
 7. Keltner long-only on the DAX (GER40), same rules as 4 but buys only. Signals in the morning,
    trade at the DAX open (~1:45pm Nepal in winter, ~12:45pm in summer).
 
@@ -177,13 +179,57 @@ def tt_message(now_utc: datetime, reminder: bool, test: bool = False) -> str | N
                              f"Emergency stop ~{EMERGENCY_STOP_PCT:.0f}% below entry (index level ~{stop:,.0f}).")
         else:
             lines.append(f"{label(name)}: no trade (Friday close {close:,.1f} >= SMA{SMA_LEN} {sma:,.1f}).")
+    us_signal = any_signal
+    if not reminder and any_signal:
+        lines.append("US: market reopens about 3:45am Monday Nepal time; buy as soon as you can after that. "
+                     "Sell Tuesday at the close.")
+    dax_line, dax_signal = tt_dax_line(now_utc, reminder)
+    lines.append("")
+    lines.append(dax_line)
+    any_signal = any_signal or dax_signal
+    if us_signal and dax_signal:
+        lines.append("\nBoth the US and the DAX fired this week: it's mostly the same bet, "
+                     "so use HALF your normal size on each.")
     if reminder and not any_signal and not test:
         return None                                       # nothing to remind about
     head = "Turnaround Tuesday reminder" if reminder else "Turnaround Tuesday weekly check"
-    if not reminder and any_signal:
-        lines.append("Market reopens about 3:45am Monday Nepal time; buy as soon as you can after that. "
-                     "Sell Tuesday at the close.")
-    return header(head, TT_SYMBOLS, test) + "\n" + "\n".join(lines)
+    return header(head, list(TT_SYMBOLS) + [TT_DAX_SYMBOL[0]], test) + "\n" + "\n".join(lines)
+
+
+TT_DAX_SYMBOL = ("DAX 40", "^GDAXI")
+
+
+def de_time_npt(day: pd.Timestamp, hhmm: str) -> str:
+    t = pd.Timestamp(f"{day:%Y-%m-%d} {hhmm}").tz_localize("Europe/Berlin").tz_convert(NPT)
+    return t.strftime("%a %-I:%M%p").replace("AM", "am").replace("PM", "pm")
+
+
+def tt_dax_line(now_utc: datetime, reminder: bool):
+    """Turnaround Tuesday on the DAX: Friday close < SMA25 -> buy Monday's DAX open, sell Tuesday's DAX close."""
+    name, sym = TT_DAX_SYMBOL
+    lab = label(name)
+    today = pd.Timestamp(now_utc).tz_convert("Europe/Berlin").tz_localize(None).normalize()
+    try:
+        res = tt_signal(fetch(sym, "6mo", "1d"), today, max_age_days=6)
+    except Exception as e:
+        return f"{lab}: couldn't get data ({e}). Check the chart by hand.", False
+    if res is None:
+        return f"{lab}: no Friday close found this week (holiday?). No trade.", False
+    fri, close, sma = res
+    if close >= sma:
+        return f"{lab}: no trade (Friday close {close:,.1f} >= SMA{SMA_LEN} {sma:,.1f}).", False
+    mon = next_xetra_session(fri)
+    if mon.dayofweek != 0:
+        return f"{lab}: signal, but Monday is a German market holiday, so no trade this week.", False
+    tue = next_xetra_session(mon)
+    if reminder:
+        return (f"{lab}: you should be in a trade. SELL at the DAX close today, {de_time_npt(tue, '17:30')} Nepal time.",
+                True)
+    stop = close * (1 - EMERGENCY_STOP_PCT / 100)
+    return (f"{lab}: BUY at the DAX open, {de_time_npt(mon, '09:00')} Nepal time. "
+            f"Friday close {close:,.1f} < SMA{SMA_LEN} {sma:,.1f}.\n"
+            f"  SELL at the DAX close Tuesday, {de_time_npt(tue, '17:30')} Nepal time. "
+            f"Emergency stop ~{EMERGENCY_STOP_PCT:.0f}% below entry (index ~{stop:,.0f}).", True)
 
 
 # ---------------------------------------------------------------- RSI(2) pullback

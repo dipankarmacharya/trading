@@ -23,6 +23,12 @@ Runs free on GitHub Actions. Your computer can be off.
 - **Exit** at the next open when the stochastic goes above 70 (long) or below 30 (short). The bot tells you.
 - Backtest (SPY daily, 2008–2021): about 25 trades a year, ~63% winners, profit factor 1.4; all 48 parameter combinations tested were profitable. Doesn't work on gold, EURUSD or BTC.
 
+### Turnaround Tuesday on the DAX (GER40)
+- Same rule as the US version: if the DAX's Friday close is below its 25-day average, **buy at Monday's DAX open** (09:00 Frankfurt, ~1:45pm Nepal in winter / ~12:45pm summer) and **sell at Tuesday's DAX close** (17:30 Frankfurt, ~10:15pm / ~9:15pm Nepal). 5% emergency stop. Skipped if Monday is a German holiday.
+- Sent in the same Saturday message as the US check; the Tuesday-evening reminder covers it too.
+- **If the US and the DAX both fire the same week, use half size on each** (they share ~60% of signal weeks, monthly correlation 0.63).
+- Backtest (DAX 2008–Nov 2026, 4bp costs): ~19 trades/yr, PF 1.43 (2008–21) and 1.74 (2022–now), 1.13 / 1.19 without the 5 best trades, max DD −17.5% / −11.7%, 11/14 and 5/5 profitable years; 11 of 12 nearby settings profitable in both periods. Sharp drop and Turn of the Month did not hold up on the DAX.
+
 ### Keltner DAX rules (GER40, long only)
 - Same channel, entry, 4 × ATR(14) stop and exit as the US500 Keltner, but **buys only** (no shorts).
 - Signal from the DAX close (17:30 Frankfurt). Buy or close at the next DAX open, 09:00 Frankfurt = ~1:45pm Nepal in winter, ~12:45pm in summer. Skips Xetra holidays.
