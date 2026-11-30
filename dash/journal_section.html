@@ -1,0 +1,52 @@
+  <section id="journal">
+    <h2 class="mc-h2">Trade journal</h2>
+    <p class="mc-sub">Every trade you take, on the real $60 account or the demo. Only trades marked Closed count in the totals. These rows are saved for you alone.</p>
+    <div class="mc-kpis" id="journal-kpis">
+      <div class="mc-kpi" id="jk-balance"><span class="mc-kpi-l">Real balance now</span><span class="mc-kpi-v dash-skeleton" data-draw="j_bal" data-source="journalStats" data-field="real_balance" data-row="0">—</span><span class="mc-kpi-s" data-draw="j_start">—</span></div>
+      <div class="mc-kpi" id="jk-real"><span class="mc-kpi-l">Real P/L, closed trades</span><span class="mc-kpi-v dash-skeleton" data-draw="j_real" data-source="journalStats" data-field="real_pl" data-row="0">—</span><span class="mc-kpi-s">Real account only</span></div>
+      <div class="mc-kpi" id="jk-demo"><span class="mc-kpi-l">Demo P/L, closed trades</span><span class="mc-kpi-v dash-skeleton" data-draw="j_demo" data-source="journalStats" data-field="demo_pl" data-row="0">—</span><span class="mc-kpi-s">Demo account only</span></div>
+      <div class="mc-kpi" id="jk-win"><span class="mc-kpi-l">Win rate</span><span class="mc-kpi-v dash-skeleton" data-draw="j_win" data-source="journalStats" data-field="win_rate" data-row="0">—</span><span class="mc-kpi-s" data-draw="j_win_s">—</span></div>
+      <div class="mc-kpi" id="jk-open"><span class="mc-kpi-l">Open trades</span><span class="mc-kpi-v dash-skeleton" data-draw="j_open" data-source="journalStats" data-field="open" data-row="0">—</span><span class="mc-kpi-s">Close them in the list below</span></div>
+    </div>
+
+    <form class="mc-panel jr-form" id="journal-form" autocomplete="off">
+      <h3 class="jr-h3">Log a trade</h3>
+      <p class="mc-sub">To update a trade (exit price, P/L, closing it), press Edit on its row below, change it here and save.</p>
+      <div class="jr-grid">
+        <label class="jr-f">Date<input class="jr-in" type="date" name="date" required min="2020-01-01" max="2035-12-31"></label>
+        <label class="jr-f">Account<select class="dash-select" name="account"><option>Real</option><option>Demo</option></select></label>
+        <label class="jr-f">Strategy<select class="dash-select" name="strategy"><option>USDJPY</option><option>RSI2</option><option>D5</option><option>Keltner</option><option>Keltner DAX</option><option>ToM</option><option>Sharp drop</option><option>TT</option><option>BTC trend</option><option>Manual</option></select></label>
+        <label class="jr-f">Symbol<input class="jr-in" type="text" name="symbol" required maxlength="20" placeholder="USDJPY"></label>
+        <label class="jr-f">Buy / Sell<select class="dash-select" name="side"><option>Buy</option><option>Sell</option></select></label>
+        <label class="jr-f">Lots<input class="jr-in" type="number" name="lots" step="0.01" min="0" placeholder="0.01"></label>
+        <label class="jr-f">Entry price<input class="jr-in" type="number" name="entry" step="any"></label>
+        <label class="jr-f">Stop loss<input class="jr-in" type="number" name="stop" step="any"></label>
+        <label class="jr-f">Exit price<input class="jr-in" type="number" name="exit" step="any"></label>
+        <label class="jr-f">P/L ($, from MT5)<input class="jr-in" type="number" name="pl" step="0.01"></label>
+        <label class="jr-f">Status<select class="dash-select" name="status"><option>Open</option><option>Closed</option><option>Skipped</option></select></label>
+        <label class="jr-f">Closed on<input class="jr-in" type="date" name="closed_on" min="2020-01-01" max="2035-12-31"></label>
+        <label class="jr-f">Followed the rules?<select class="dash-select" name="followed"><option>Yes</option><option>No</option></select></label>
+        <label class="jr-f jr-wide">Notes<input class="jr-in" type="text" name="notes" maxlength="500" placeholder="Why you took it, anything that went wrong"></label>
+      </div>
+      <input type="hidden" name="tid">
+      <div class="jr-actions">
+        <button class="jr-btn jr-primary" type="submit" id="jr-save">Save trade</button>
+        <button class="jr-btn" type="button" id="jr-clear">Clear form</button>
+        <span class="jr-msg" id="jr-editing" hidden>Editing a saved trade. Save replaces it.</span>
+        <span class="jr-msg jr-ok" id="jr-saved" hidden>Saved.</span>
+        <span class="jr-msg mc-err" id="jr-unsaved" hidden>That wasn’t saved. Check the date and symbol, then try again.</span>
+      </div>
+    </form>
+
+    <div class="mc-panel" id="journal-list">
+      <h3 class="jr-h3">All trades</h3>
+      <p class="mc-sub" id="jr-empty" hidden>No trades yet. Fill in the form above to add your first one.</p>
+      <div class="mc-tablewrap">
+        <table class="mc-table" data-source="journal" data-row-key="id">
+          <thead><tr><th data-field="date">Date</th><th data-field="account">Account</th><th data-field="strategy">Strategy</th><th data-field="symbol">Symbol</th><th data-field="side">Side</th><th data-field="lots">Lots</th><th data-field="entry">Entry</th><th data-field="stop">Stop</th><th data-field="exit">Exit</th><th data-field="pl">P/L</th><th data-field="status">Status</th><th data-field="followed">Rules</th><th data-field="notes">Notes</th><th></th></tr></thead>
+          <tbody data-draw="jtable"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
