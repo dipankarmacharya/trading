@@ -23,7 +23,7 @@ def dualmom(assets, lbs=(28, 56, 84), day="WED", volcap=None):
     dec = P[assets].resample(f"W-{day}").last()
     W = pd.DataFrame(0.0, dec.index, assets)
     for lb in lbs:
-        m = P[assets].pct_change(lb).reindex(dec.index)
+        m = P[assets].pct_change(lb).reindex(dec.index).fillna(-1)
         best = m.idxmax(axis=1); ok = m.max(axis=1) > 0
         for a in assets: W[a] += ((best == a) & ok) / len(lbs)
     if volcap:
@@ -49,6 +49,6 @@ print("  yearly % live     :", " ".join(f"{y}:{v:+.0f}" for y, v in L.items()))
 # where does it make money? time share in BTC / gold / cash, and gold-leg contribution
 dec = P[["B", "G"]].resample("W-WED").last(); share = {"B": 0, "G": 0}
 for lb in (28, 56, 84):
-    m = P[["B", "G"]].pct_change(lb).reindex(dec.index); best = m.idxmax(axis=1); ok = m.max(axis=1) > 0
+    m = P[["B", "G"]].pct_change(lb).reindex(dec.index).fillna(-1); best = m.idxmax(axis=1); ok = m.max(axis=1) > 0
     for a in share: share[a] += (((best == a) & ok).astype(float) / 3)
 print(f"  time in BTC {share['B'][share['B'].index>='2018'].mean()*100:.0f}% | gold {share['G'][share['G'].index>='2018'].mean()*100:.0f}% | cash {100-(share['B']+share['G'])[share['B'].index>='2018'].mean()*100:.0f}% (2018+)")
