@@ -19,7 +19,7 @@ def klines(sym, interval="1d", start="2017-08-01"):
         out += rows; t = rows[-1][0] + 1
         if len(rows) < 1000: break
     d = pd.DataFrame(out, columns=list("tohlcv") + ["ct", "q", "n", "tb", "tq", "ig"])[list("tohlc")].astype(float)
-    d.index = pd.to_datetime(d.t, unit="ms", utc=True).tz_localize(None); return d.drop(columns="t")
+    d.index = pd.DatetimeIndex(pd.to_datetime(d.t, unit="ms")); return d.drop(columns="t")
 
 def stats(r, lab, ann=365, extra=""):
     r = r.dropna(); eq = (1 + r).cumprod(); yrs = len(r) / ann
