@@ -53,7 +53,7 @@ MT5_NAME = {
     "USDJPY": "USDJPY",
     "Dow 30": "US30",
     "Nasdaq 100": "NAS100",
-    "S&P 500": "US500",
+    "S&P 500": "SPX500",                  # Elev8 calls the S&P 500 CFD SPX500
     "Bitcoin": "BTCUSD",
     "Ethereum": "ETHUSD",
     "DAX 40": "GER40",
