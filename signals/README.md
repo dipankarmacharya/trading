@@ -9,13 +9,13 @@ Runs free on GitHub Actions. Your computer can be off.
 | Tuesday ~8:45pm | Reminder to sell, only if there was a signal |
 | Tue–Sat ~7:15am | RSI(2) pullback on the Nasdaq 100 and S&P 500: buy signal, daily hold/take-profit update, or exit notice. No message on quiet days. |
 
-| Tue–Sat ~7:15am | Keltner (Kevin Davey S&P algo) on US500: buy/short signal, hold, close or stop notice. No message on quiet days. |
+| Tue–Sat ~7:15am | Keltner (Kevin Davey S&P algo) on SPX500: buy/short signal, hold, close or stop notice. No message on quiet days. |
 | Tue–Sat ~7:15am | Keltner DAX (long only) on GER40: buy, hold, close or stop notice. Trade at the DAX open (~1:45pm Nepal in winter, ~12:45pm in summer). No message on quiet days. |
-| Tue–Sat ~7:15am | Turn of the Month on US500: buy, hold, close or stop notice. No message on quiet days. |
-| Tue–Sat ~7:15am | Sharp drop (1-day trade) on US500 and NAS100: BUY at tonight's open and SELL at the next open, or a SELL reminder. No message on quiet days. |
+| Tue–Sat ~7:15am | Turn of the Month on SPX500: buy, hold, close or stop notice. No message on quiet days. |
+| Tue–Sat ~7:15am | Sharp drop (1-day trade) on SPX500 and NAS100: BUY at tonight's open and SELL at the next open, or a SELL reminder. No message on quiet days. |
 | Every day ~6:07am | Bitcoin trend on BTCUSD: BUY or CLOSE when the trend flips (about 9 times a year), plus a one-time reminder the next day. |
 
-### Keltner rules (US500 only)
+### Keltner rules (SPX500 only)
 - Keltner channel = 5-day average ± 0.5 × ATR(5). "Keltner stochastic" = where the close sits in it, 0 (bottom) to 100 (top).
 - **Buy** at the next open when the close is above the close 100 days ago and the stochastic is below 30.
 - **Short** at the next open when the close is below the close 50 days ago and the stochastic is above 70.
@@ -26,8 +26,8 @@ Runs free on GitHub Actions. Your computer can be off.
 ### Double-5 (Larry Connors) on NAS100, half size
 - Buy at the next US open when the Nasdaq 100's close is the **lowest close of the last 5 days** and above its **200-day simple average**.
 - Close at the next open after a close at a **5-day high**, or after 10 days. 5% emergency stop.
-- NAS100 is **split**: Double-5 and RSI(2) each trade at **half size** (RSI(2) on US500 stays full size).
-- Why: replaying the bot's exact RSI(2) showed NAS100 RSI(2) was weak 2008–21 (PF 1.12, 0.95 without its 5 best trades) though strong since 2022 (2.32). Double-5 on NAS100: PF 1.43 / 1.41 before/after 2022, 1.28 / 1.07 without the 5 best, ~16 trades/yr; monthly correlation with RSI(2) only 0.18, so the two halves diversify each other. On US500 the exact RSI(2) is excellent (PF 1.74 / 2.73, max DD −5.5%) and is kept.
+- NAS100 is **split**: Double-5 and RSI(2) each trade at **half size** (RSI(2) on SPX500 stays full size).
+- Why: replaying the bot's exact RSI(2) showed NAS100 RSI(2) was weak 2008–21 (PF 1.12, 0.95 without its 5 best trades) though strong since 2022 (2.32). Double-5 on NAS100: PF 1.43 / 1.41 before/after 2022, 1.28 / 1.07 without the 5 best, ~16 trades/yr; monthly correlation with RSI(2) only 0.18, so the two halves diversify each other. On SPX500 the exact RSI(2) is excellent (PF 1.74 / 2.73, max DD −5.5%) and is kept.
 
 ### Turnaround Tuesday on the DAX (GER40)
 - Same rule as the US version: if the DAX's Friday close is below its 25-day average, **buy at Monday's DAX open** (09:00 Frankfurt, ~1:45pm Nepal in winter / ~12:45pm summer) and **sell at Tuesday's DAX close** (17:30 Frankfurt, ~10:15pm / ~9:15pm Nepal). 5% emergency stop. Skipped if Monday is a German holiday.
@@ -36,17 +36,17 @@ Runs free on GitHub Actions. Your computer can be off.
 - Backtest (DAX 2008–Nov 2026, 4bp costs): ~19 trades/yr, PF 1.43 (2008–21) and 1.74 (2022–now), 1.13 / 1.19 without the 5 best trades, max DD −17.5% / −11.7%, 11/14 and 5/5 profitable years; 11 of 12 nearby settings profitable in both periods. Sharp drop and Turn of the Month did not hold up on the DAX.
 
 ### Keltner DAX rules (GER40, long only)
-- Same channel, entry, 4 × ATR(14) stop and exit as the US500 Keltner, but **buys only** (no shorts).
+- Same channel, entry, 4 × ATR(14) stop and exit as the SPX500 Keltner, but **buys only** (no shorts).
 - Signal from the DAX close (17:30 Frankfurt). Buy or close at the next DAX open, 09:00 Frankfurt = ~1:45pm Nepal in winter, ~12:45pm in summer. Skips Xetra holidays.
 - Use the **GER40** symbol on MT5 (not GER40.daily).
-- Backtest (DAX daily, 2008–Nov 2026, open-to-open, 4bp costs): ~18 trades a year, held ~6 days. PF 1.37 (2008–21) and 1.78 (2022–now), still 1.25 / 1.45 without the 5 best trades; max drawdown −18% / −7%; profitable 9/14 and 5/5 years. 27 of 36 nearby settings profitable in both periods without their best trades (weak only with a 50-day trend lookback). Monthly correlation with the US500 Keltner 0.29. The long+short version and RSI(2) did not hold up on the DAX.
+- Backtest (DAX daily, 2008–Nov 2026, open-to-open, 4bp costs): ~18 trades a year, held ~6 days. PF 1.37 (2008–21) and 1.78 (2022–now), still 1.25 / 1.45 without the 5 best trades; max drawdown −18% / −7%; profitable 9/14 and 5/5 years. 27 of 36 nearby settings profitable in both periods without their best trades (weak only with a 50-day trend lookback). Monthly correlation with the SPX500 Keltner 0.29. The long+short version and RSI(2) did not hold up on the DAX.
 
 ### Crypto trend: Bitcoin + Ethereum (half each)
 - Same rule on both coins: hold while the daily close is above the 50-day average, cash when below. No stop, no target.
 - The crypto slot is split 50/50: each coin's position value is at most 7.5% of the account (15% in total, as before), no leverage.
 - Why: Ethereum on the same rule since 2022 had Sharpe 0.68 vs 0.10 for holding it (max DD −43% vs −74%). BTC+ETH 50/50 vs BTC alone: Sharpe 1.44 → 1.46 (2018–21) and 0.74 → 0.78 (2022–now); max drawdown −54% → −49% and −50% → −41%. Correlation of the two trend streams 0.67, so the gain is modest.
 
-### Sharp drop rules (US500 and NAS100, 1-day trade)
+### Sharp drop rules (SPX500 and NAS100, 1-day trade)
 - Signal when the US close is more than 2.5 x the 25-day average daily range (high − low) below the 10-day high, and the close is in the bottom 30% of the day's range.
 - Buy at the next US open (~8:15pm Nepal in winter), sell at the following open. If a new signal comes while holding, hold one more day.
 - No stop. Worst single trade since 2008 was about −9% (S&P) / −11% (Nasdaq) in crash gaps, so size moderately.
@@ -58,7 +58,7 @@ Runs free on GitHub Actions. Your computer can be off.
 - Size: position value at most 15% of the account, no leverage. Bitcoin trend still had a −60% drawdown.
 - Backtest 2017–2025: Sharpe 1.30 vs 1.17 for holding, worst fall −62% vs −83%, ~8 trades a year, ~30% winners (a few big trends pay for many small losses).
 
-### Turn of the Month rules (US500 only)
+### Turn of the Month rules (SPX500 only)
 - Buy at the open after the 5th-last trading day of the month.
 - Sell at the open after the 3rd trading day of the next month (about 7 trading days held).
 - Emergency stop 5% below your fill. Uses the NYSE holiday calendar.

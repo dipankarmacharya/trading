@@ -53,7 +53,7 @@ MT5_NAME = {
     "USDJPY": "USDJPY",
     "Dow 30": "US30",
     "Nasdaq 100": "NAS100",
-    "S&P 500": "US500",
+    "S&P 500": "SPX500",                  # Elev8 calls the S&P 500 CFD SPX500
     "Bitcoin": "BTCUSD",
     "Ethereum": "ETHUSD",
     "DAX 40": "GER40",
@@ -794,6 +794,88 @@ def drop_message(now_utc: datetime, test: bool = False) -> str | None:
 
 
 # ---------------------------------------------------------------- main
+# ---------------------------------------------------------------- reminders (sent only when a job is asked for by name)
+import re as _re
+_ACTION = _re.compile(r": (BUY|SELL|CLOSE)\b.*\bat the (DAX )?open")
+
+
+def _open_actions(msgs) -> list:
+    """Pull the 'BUY/SELL/CLOSE ... at the open' blocks (with their indented detail lines) out of morning messages."""
+    out = []
+    for title, text in msgs:
+        if not text:
+            continue
+        lines = text.split("\n")
+        i = 0
+        while i < len(lines):
+            ln = lines[i]
+            if _ACTION.search(ln) and not ln.startswith(" "):
+                block = [ln]
+                j = i + 1
+                while j < len(lines) and lines[j].startswith("  "):
+                    block.append(lines[j]); j += 1
+                out.append(f"[{title}] " + "\n".join(block))
+                i = j
+            else:
+                i += 1
+    return out
+
+
+def usdjpy_close_message(now_utc: datetime, test: bool = False) -> str | None:
+    bnow = broker_now(now_utc)
+    if bnow.dayofweek >= 5 and not test:
+        return None
+    close_t = broker_to_npt(bnow.normalize() + pd.Timedelta(hours=18))
+    return (header("USDJPY: time to close", ["USDJPY"], test) + "\n"
+            f"Close any open USDJPY trade from this morning's breakout and DELETE any unfilled buy stop / sell stop "
+            f"now, by {close_t} Nepal time (18:00 broker).\n"
+            "Then log the result in your journal (exit price and P/L from MT5).")
+
+
+def us_open_message(now_utc: datetime, test: bool = False) -> str | None:
+    today = pd.Timestamp(now_utc).tz_convert(NY).tz_localize(None).normalize()
+    if not test and (today.dayofweek >= 5 or today in nyse_holidays({today.year})):
+        return None
+    msgs = []
+    for title, fn in (("RSI(2)", rsi2_message), ("Double-5", d5_message), ("Keltner", keltner_message),
+                      ("Turn of the Month", tom_message), ("Sharp drop", drop_message)):
+        try:
+            msgs.append((title, fn(now_utc, False)))
+        except Exception as e:
+            msgs.append((title, f"X: couldn't check ({e}). Look at this morning's message."))
+    acts = _open_actions(msgs)
+    if not acts and not test:
+        return None
+    body = "\n\n".join(acts) if acts else "(test) No orders at tonight's open."
+    return (header(f"US open in ~30 min ({us_open_npt(today)} Nepal): tonight's orders",
+                   ["S&P 500", "Nasdaq 100"], test) + "\n" + body +
+            "\n\nSame orders as this morning's messages. If you already placed them, ignore this.")
+
+
+def dax_open_message(now_utc: datetime, test: bool = False) -> str | None:
+    today = pd.Timestamp(now_utc).tz_convert("Europe/Berlin").tz_localize(None).normalize()
+    if not test and (today.dayofweek >= 5 or today in xetra_holidays({today.year})):
+        return None
+    msgs = []
+    try:
+        msgs.append(("Keltner DAX", keltner_dax_message(now_utc, False)))
+    except Exception as e:
+        msgs.append(("Keltner DAX", f"X: couldn't check ({e}). Look at this morning's message."))
+    if today.dayofweek == 0:                               # Monday: Turnaround Tuesday on the DAX buys at today's open
+        try:
+            line, sig = tt_dax_line(now_utc, False)
+            if sig:
+                msgs.append(("Turnaround Tuesday", line))
+        except Exception as e:
+            msgs.append(("Turnaround Tuesday", f"X: couldn't check ({e})."))
+    acts = _open_actions(msgs)
+    if not acts and not test:
+        return None
+    body = "\n\n".join(acts) if acts else "(test) No orders at today's DAX open."
+    return (header(f"DAX open in ~30 min ({dax_open_npt(today)} Nepal): today's orders", ["DAX 40"], test) + "\n" + body +
+            "\n\nSame orders as the earlier messages. If you already placed them, ignore this.")
+
+
 def main() -> None:
     now = datetime.now(timezone.utc)
     # Manual "Run workflow" = test messages. An external scheduler can send mode=auto to act like a scheduled run.
@@ -801,7 +883,10 @@ def main() -> None:
     test = (manual and os.environ.get("SIGNAL_MODE", "test") != "auto") or "--test" in sys.argv
     bnow = broker_now(now)
     jobs = []
-    if test:
+    forced = os.environ.get("SIGNAL_JOB", "").strip()
+    if forced:                                              # a backup task asked for one job by name
+        jobs = [j.strip() for j in forced.split(",") if j.strip()]
+    elif test:
         jobs = ["usdjpy", "tt", "rsi2", "d5", "keltner", "keltner_dax", "tom", "btc", "drop"]
     else:
         if now.weekday() in (1, 2, 3, 4, 5) and now.hour == 1:
@@ -817,7 +902,7 @@ def main() -> None:
             jobs.append("btc")
         if now.weekday() == 5 and now.hour == 2:          # only the 02:xx run (01:30 run is RSI(2))
             jobs.append("tt")
-        if now.weekday() == 1 and now.hour >= 12:
+        if now.weekday() == 1 and now.hour == 15:          # only the 15:xx run, so other Tuesday runs don't repeat it
             jobs.append("tt_reminder")
     if not jobs:
         print(f"Nothing to do at {now:%Y-%m-%d %H:%M} UTC (broker {bnow:%a %H:%M}).")
@@ -826,6 +911,11 @@ def main() -> None:
         try:
             if job == "usdjpy":
                 send(usdjpy_message(now, test))
+            elif job in ("usdjpy_close", "us_open", "dax_open"):
+                msg = {"usdjpy_close": usdjpy_close_message, "us_open": us_open_message,
+                       "dax_open": dax_open_message}[job](now, test)
+                if msg:
+                    send(msg)
             elif job in ("rsi2", "d5", "keltner", "keltner_dax", "tom", "btc", "drop"):
                 msg = {"rsi2": rsi2_message, "d5": d5_message, "keltner": keltner_message, "keltner_dax": keltner_dax_message,
                        "tom": tom_message, "btc": btc_message, "drop": drop_message}[job](now, test)
