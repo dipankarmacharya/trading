@@ -14,6 +14,9 @@ on:
       mode:
         description: "test = send [TEST] messages now; auto = behave like a scheduled run"
         default: test
+      job:
+        description: "optional: run only this job (e.g. usdjpy_close, us_open, dax_open, usdjpy, rsi2, btc, tt, tt_reminder)"
+        default: ""
 
 jobs:
   signals:
@@ -32,3 +35,4 @@ jobs:
           ACCOUNT_SIZE: ${{ vars.ACCOUNT_SIZE }}
           RISK_PCT: ${{ vars.RISK_PCT }}
           SIGNAL_MODE: ${{ inputs.mode }}
+          SIGNAL_JOB: ${{ inputs.job }}
