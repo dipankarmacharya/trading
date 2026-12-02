@@ -12,7 +12,6 @@ Runs free on GitHub Actions. Your computer can be off.
 | Tue–Sat ~7:15am | Keltner (Kevin Davey S&P algo) on SPX500: buy/short signal, hold, close or stop notice. No message on quiet days. |
 | Tue–Sat ~7:15am | Keltner DAX (long only) on GER40: buy, hold, close or stop notice. Trade at the DAX open (~1:45pm Nepal in winter, ~12:45pm in summer). No message on quiet days. |
 | Tue–Sat ~7:15am | Turn of the Month on SPX500: buy, hold, close or stop notice. No message on quiet days. |
-| Tue–Sat ~7:15am | Williams %R dip-buy on US30: buy, hold, close or stop notice. No message on quiet days. |
 | Tue–Sat ~7:15am | Sharp drop (1-day trade) on SPX500 and NAS100: BUY at tonight's open and SELL at the next open, or a SELL reminder. No message on quiet days. |
 | Every day ~6:07am | Bitcoin trend on BTCUSD: BUY or CLOSE when the trend flips (about 9 times a year), plus a one-time reminder the next day. |
 
@@ -102,7 +101,8 @@ In this repo: **Settings → Secrets and variables → Actions**
 - Not financial advice. Paper trade first.
 
 
-### Williams %R dip-buy rules (US30, long only)
+### Williams %R dip-buy rules (US30, long only) — ON HOLD (not sent)
+- Switched off Dec 2026: 0.01 lot of US30 on Elev8 is $0.10/point, too big for the small real account. The code stays in signals.py (wr_message); add "wr" back to the Tue–Sat job list to switch it on.
 - From Larry Williams, *A Winning Futures Trading Strategy* (1989), using a 5-day range instead of his 10 days.
 - Signal: the Dow's close is in the **bottom 10% of the last 5 days' high–low range** and **above its 200-day simple average**.
 - Buy at the next US open (~8:15pm Nepal in winter). Close at the next open after a close **above the middle of the 5-day range**, or after 10 days. 5% emergency stop.

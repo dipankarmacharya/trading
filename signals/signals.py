@@ -924,7 +924,7 @@ def us_open_message(now_utc: datetime, test: bool = False) -> str | None:
     if not test and (today.dayofweek >= 5 or today in nyse_holidays({today.year})):
         return None
     msgs = []
-    for title, fn in (("RSI(2)", rsi2_message), ("Double-5", d5_message), ("Williams %R", wr_message), ("Keltner", keltner_message),
+    for title, fn in (("RSI(2)", rsi2_message), ("Double-5", d5_message), ("Keltner", keltner_message),
                       ("Turn of the Month", tom_message), ("Sharp drop", drop_message)):
         try:
             msgs.append((title, fn(now_utc, False)))
@@ -935,7 +935,7 @@ def us_open_message(now_utc: datetime, test: bool = False) -> str | None:
         return None
     body = "\n\n".join(acts) if acts else "(test) No orders at tonight's open."
     return (header(f"US open in ~30 min ({us_open_npt(today)} Nepal): tonight's orders",
-                   ["S&P 500", "Nasdaq 100", "Dow 30"], test) + "\n" + body +
+                   ["S&P 500", "Nasdaq 100"], test) + "\n" + body +
             "\n\nSame orders as this morning's messages. If you already placed them, ignore this.")
 
 
@@ -974,12 +974,12 @@ def main() -> None:
     if forced:                                              # a backup task asked for one job by name
         jobs = [j.strip() for j in forced.split(",") if j.strip()]
     elif test:
-        jobs = ["usdjpy", "tt", "rsi2", "d5", "wr", "keltner", "keltner_dax", "tom", "btc", "drop"]
+        jobs = ["usdjpy", "tt", "rsi2", "d5", "keltner", "keltner_dax", "tom", "btc", "drop"]
     else:
         if now.weekday() in (1, 2, 3, 4, 5) and now.hour == 1:
             jobs.append("rsi2")
             jobs.append("d5")
-            jobs.append("wr")
+            # "wr" (Williams %R on US30) is on hold: too big for the real account at 0.01 lot. Re-add here to switch it on.
             jobs.append("keltner")
             jobs.append("keltner_dax")
             jobs.append("tom")
