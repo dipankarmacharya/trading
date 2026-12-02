@@ -66,9 +66,23 @@ def label(name: str) -> str:
     return mt5 if mt5 == name else f"{mt5} ({name})"
 
 
+# Which account to use. Only these markets fit the small real account at 0.01 lot; everything else goes on the demo.
+# Checked Dec 2026: USDJPY 0.01 lot ~ $0.06/pip (a normal stop ~ $1-2); US30 0.01 lot = $0.10/point (a normal loss $50-100).
+REAL_OK = {"USDJPY": "REAL account OK, 0.01-0.02 lot"}
+DEMO_NOTE = "DEMO account only (0.01 lot is too big for your real account)"
+
+
+def account_line(names) -> str:
+    keys = [MT5_NAME.get(n, n) for n in names]
+    if keys and all(k in REAL_OK for k in keys):
+        return "Account: " + REAL_OK[keys[0]]
+    return "Account: " + DEMO_NOTE
+
+
 def header(strategy: str, names, test: bool) -> str:
+    names = list(names)
     assets = ", ".join(MT5_NAME.get(n, n) for n in names)
-    return f"{'[TEST] ' if test else ''}{strategy}\nTrade on MT5: {assets}\n"
+    return f"{'[TEST] ' if test else ''}{strategy}\nTrade on MT5: {assets}\n{account_line(names)}\n"
 
 
 ACCOUNT_SIZE = float(os.environ.get("ACCOUNT_SIZE") or 0)   # optional, in USD
