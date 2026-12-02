@@ -39,6 +39,7 @@ def h2(d, cost, target="swing", sign=1, maxd=10):
 
 def pf(x): return x[x > 0].sum() / -x[x < 0].sum() if (x < 0).any() else np.inf
 def rep(t, lab):
+    t = t.astype({"ret": float}) if len(t) else t
     if len(t) < 15: print(f"  {lab:34s} n={len(t)}"); return
     a, b = t[t.index < "2022"], t[t.index >= "2022"]
     print(f"  {lab:34s} n={len(t):4d} win {(t.ret>0).mean()*100:3.0f}% avg {t.ret.mean()*100:+.3f}% PF {pf(t.ret):.2f} | 08-21 PF {pf(a.ret):.2f} | 22-now PF {pf(b.ret):.2f} | no top5 {pf(t.ret.drop(t.ret.nlargest(5).index)):.2f}")
@@ -54,7 +55,7 @@ for tgt in ("swing", "1R", "2R"):
         tl = h2(D[s], c, tgt, 1); ts = h2(D[s], c, tgt, -1)
         tl = tl[tl.index >= "2008"]; ts = ts[ts.index >= "2008"]
         rep(tl, f"{nm} H2 long"); rep(ts, f"{nm} L2 short"); allt += [tl, ts]
-    rep(pd.concat(allt), "ALL pooled")
+    P = pd.concat([x for x in allt if len(x)]); P["ret"] = P.ret.astype(float); rep(P, "ALL pooled")
 
 print("\n=== B) Range breakout: close beyond the prior 20-day high/low ===")
 for s, (nm, c) in M.items():
