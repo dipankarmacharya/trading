@@ -109,3 +109,9 @@ In this repo: **Settings → Secrets and variables → Actions**
 - Backtest (Dow daily, 2008–Nov 2026, open-to-open, 3 bp costs): ~9.5 trades a year, 80% winners, PF 1.88 (1.99 before 2022, 1.65 after), 1.71 without its 5 best trades, max drawdown −8%.
   Every nearby setting passed in both periods (trigger 5–25%, trend filter 100–250 days, range 5–20 days, three exits); random bull-market entries with the same exits averaged +0.05% a trade vs +0.39%; still PF 1.66+ at 3× costs. Monthly correlation with Turnaround Tuesday on US30: 0.09.
 - Gold version also passed but is on hold (0.01 lot is too big for a small real account).
+
+
+### Which account (line in every message)
+Every message now says **Account: REAL account OK, 0.01-0.02 lot** (USDJPY only) or **Account: DEMO account only**.
+On Elev8 at 0.01 lot, US30 moves $0.10 per point, so a normal index loss is $50-100: too big for the small real account.
+To move a market to the real account later, add its MT5 name to `REAL_OK` in signals.py.
