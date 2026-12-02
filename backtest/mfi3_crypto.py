@@ -15,7 +15,7 @@ def kl(sym, start="2021-01-01"):
 def run(d, cost, later=True, rand=None):
     tp = (d.h + d.l + d.c) / 3; mf = tp * d.v; up = tp > tp.shift(1); dn = tp < tp.shift(1)
     pos = mf.where(up, 0).rolling(3).sum(); neg = mf.where(dn, 0).rolling(3).sum()
-    mfi100 = (neg == 0) & (pos > 0)
+    mfi100 = ((neg == 0) & (pos > 0)).values
     O, H, L, C = d.o.values, d.h.values, d.l.values, d.c.values; idx = d.index; n = len(d)
     day = idx.normalize(); out = []; i = 1; cur = None
     while i < n - 13:
@@ -52,5 +52,5 @@ for sym in ("BTCUSDT", "ETHUSDT"):
             s = run(d, cost, later); a, b = s[s.index < "2023"], s[s.index >= "2023"]
             print(f"  cost {cost*100:.2f}% {'3rd+later' if later else '3rd only '}: n={len(s):5d} win {(s>0).mean()*100:3.0f}% avg {s.mean()*100:+.3f}% PF {pf(s):.2f} | 2021-22 {pf(a):.2f} | 2023+ {pf(b):.2f}")
     s = run(d, .0005, True); rng = np.random.default_rng(1); p = len(s) / (len(d) * 5 / 7)
-    pl = [run(d, .0005, rand=rng.random(len(d)) < p).mean() for _ in range(5)]
+    pl = [run(d, .0005, rand=rng.random(len(d)) < p).mean() for _ in range(3)]
     print(f"  placebo (random weekday 5m bars, same stop/60-min exit, cost 0.05%): real avg {s.mean()*100:+.3f}% vs random {np.mean(pl)*100:+.3f}%")
