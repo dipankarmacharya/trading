@@ -6,10 +6,10 @@ on:
 jobs:
   backtest:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - run: pip install -r signals/requirements.txt
-      - run: python backtest/ib.py
+      - run: python -u backtest/ib.py

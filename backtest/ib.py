@@ -15,14 +15,14 @@ import numpy as np, pandas as pd
 warnings.filterwarnings("ignore")
 
 SYMS = {"NAS100": ("USATECHIDXUSD", 1000, 2.0, "NQ=F"), "GOLD": ("XAUUSD", 1000, 0.40, "GC=F")}
-START = pd.Timestamp("2021-01-01")
+START = pd.Timestamp("2023-01-01")
 
 def duka_day(sym, day, div):
     url = (f"https://datafeed.dukascopy.com/datafeed/{sym}/{day.year}/{day.month-1:02d}/"
            f"{day.day:02d}/BID_candles_min_1.bi5")
     for k in range(4):
         try:
-            raw = urllib.request.urlopen(url, timeout=30).read()
+            raw = urllib.request.urlopen(url, timeout=12).read()
             break
         except Exception as e:
             if "404" in str(e): return None
@@ -40,8 +40,11 @@ def duka_day(sym, day, div):
 def duka(sym, div):
     days = [d for d in pd.date_range(START, pd.Timestamp.utcnow().normalize().tz_localize(None) - pd.Timedelta(days=1))
             if d.weekday() < 5]
-    with ThreadPoolExecutor(24) as ex:
-        parts = list(ex.map(lambda x: duka_day(sym, x, div), days))
+    parts, t0 = [], time.time()
+    with ThreadPoolExecutor(10) as ex:
+        for k, p in enumerate(ex.map(lambda x: duka_day(sym, x, div), days)):
+            parts.append(p)
+            if k % 100 == 0: print(f"  {sym} {k}/{len(days)} days, {time.time()-t0:.0f}s", flush=True)
     parts = [p for p in parts if p is not None and len(p)]
     d = pd.concat(parts).sort_index()
     d = d[~d.index.duplicated()]
@@ -146,14 +149,15 @@ def run(d5, cost, label):
 if __name__ == "__main__":
     for name, (dsym, div, cost, ytk) in SYMS.items():
         try:
-            d = duka(dsym, div)
-            print(f"\n{name} dukascopy 1m: {len(d)} rows, median price {d.c.median():.1f}, last {d.index[-1]}")
-            run(to5(d), cost, f"{name} Dukascopy 5m")
-        except Exception as e:
-            print(name, "dukascopy failed:", repr(e)[:200])
-        try:
             y = yahoo5(ytk)
-            print(f"\n{name} yahoo {ytk} 5m: {len(y)} rows, last {y.index[-1]}")
+            print(f"\n{name} yahoo {ytk} 5m: {len(y)} rows, last {y.index[-1]}", flush=True)
             run(y, cost, f"{name} Yahoo {ytk} 5m (newest 60 days)")
         except Exception as e:
             print(name, "yahoo failed:", repr(e)[:200])
+    for name, (dsym, div, cost, ytk) in SYMS.items():
+        try:
+            d = duka(dsym, div)
+            print(f"\n{name} dukascopy 1m: {len(d)} rows, median price {d.c.median():.1f}, last {d.index[-1]}", flush=True)
+            run(to5(d), cost, f"{name} Dukascopy 5m")
+        except Exception as e:
+            print(name, "dukascopy failed:", repr(e)[:200])
