@@ -66,9 +66,23 @@ def label(name: str) -> str:
     return mt5 if mt5 == name else f"{mt5} ({name})"
 
 
+# Which account to use. Only these markets fit the small real account at 0.01 lot; everything else goes on the demo.
+# Checked Dec 2026: USDJPY 0.01 lot ~ $0.06/pip (a normal stop ~ $1-2); US30 0.01 lot = $0.10/point (a normal loss $50-100).
+REAL_OK = {"USDJPY": "REAL account OK, 0.01-0.02 lot"}
+DEMO_NOTE = "DEMO account only (0.01 lot is too big for your real account)"
+
+
+def account_line(names) -> str:
+    keys = [MT5_NAME.get(n, n) for n in names]
+    if keys and all(k in REAL_OK for k in keys):
+        return "Account: " + REAL_OK[keys[0]]
+    return "Account: " + DEMO_NOTE
+
+
 def header(strategy: str, names, test: bool) -> str:
+    names = list(names)
     assets = ", ".join(MT5_NAME.get(n, n) for n in names)
-    return f"{'[TEST] ' if test else ''}{strategy}\nTrade on MT5: {assets}\n"
+    return f"{'[TEST] ' if test else ''}{strategy}\nTrade on MT5: {assets}\n{account_line(names)}\n"
 
 
 ACCOUNT_SIZE = float(os.environ.get("ACCOUNT_SIZE") or 0)   # optional, in USD
@@ -453,6 +467,93 @@ def d5_message(now_utc: datetime, test: bool = False) -> str | None:
             return None
         body = f"{lab}: no trade (close {s['close']:,.1f}, {D5_N}-day low {s['low5']:,.1f}, SMA{D5_SMA} {s['sma']:,.1f})."
     return header("Double-5 (Connors) on NAS100", [name], test) + "\n" + body + \
+        "\n\nLevels are from the cash index (Yahoo). Use the % on your own MT5 price."
+
+
+# ---------------------------------------------------------------- Williams %R dip-buy (US30)
+WR_SYMBOL = ("Dow 30", "^DJI")
+WR_LB = 5                # range = highest high / lowest low of the last 5 days (incl. today)
+WR_THR = 0.10            # buy when the close is in the bottom 10% of that range...
+WR_SMA = 200             # ...and above the 200-day simple average
+WR_STOP_PCT = 5.0
+WR_MAX_DAYS = 10
+
+
+def wr_state(df: pd.DataFrame, trades: list | None = None) -> dict:
+    """Replay the Williams %R dip-buy over completed daily bars. Entry next open after a signal close; exit at the next
+    open after a close above the middle of the 5-day range, after 10 days, or at the 5% stop."""
+    c = df["Close"]
+    sma = c.rolling(WR_SMA).mean()
+    hh, ll = df["High"].rolling(WR_LB).max(), df["Low"].rolling(WR_LB).min()
+    rng = (hh - ll).replace(0, float("nan"))
+    sig = ((c > sma) & ((c - ll) / rng <= WR_THR)).values
+    O, L, C, HH, LL = df["Open"].values, df["Low"].values, c.values, hh.values, ll.values
+    n, i, last = len(df), WR_SMA, None
+    while i < n:
+        if not sig[i]:
+            i += 1
+            continue
+        if i == n - 1:
+            return dict(state="new", close=C[i], low=LL[i], high=HH[i], sma=sma.iloc[i])
+        e = O[i + 1]
+        stop = e * (1 - WR_STOP_PCT / 100)
+        j = i + 1
+        while True:
+            day_no = j - i
+            mid = (HH[j] + LL[j]) / 2
+            if L[j] <= stop:
+                last = dict(how="stop loss", px=min(O[j], stop), exit_day=df.index[j], entry=e)
+                if trades is not None: trades.append((df.index[i], e, last["px"]))
+                break
+            if C[j] > mid or day_no >= WR_MAX_DAYS:
+                why = "closed above the middle of the 5-day range" if C[j] > mid else f"{WR_MAX_DAYS}-day time exit"
+                if j == n - 1:
+                    return dict(state="exit", why=why, entry=e, entry_day=df.index[i + 1], close=C[j])
+                last = dict(how=why, px=O[j + 1], exit_day=df.index[j + 1], entry=e)
+                if trades is not None: trades.append((df.index[i], e, last["px"]))
+                j += 1
+                break
+            if j == n - 1:
+                return dict(state="open", entry=e, entry_day=df.index[i + 1], day_no=day_no, close=C[j], mid=mid)
+            j += 1
+        i = j + 1 if last["exit_day"] != df.index[j] else j
+    if last and last["exit_day"] == df.index[-1] and last["how"] == "stop loss":
+        return dict(state="stopped", **last)
+    return dict(state="flat", close=C[-1], low=LL[-1], high=HH[-1], sma=sma.iloc[-1])
+
+
+def wr_message(now_utc: datetime, test: bool = False) -> str | None:
+    name, sym = WR_SYMBOL
+    lab = label(name)
+    title = "Williams %R dip-buy on US30"
+    try:
+        df = completed_daily(sym, now_utc)
+        s = wr_state(df)
+    except Exception as e:
+        return header(title, [name], test) + f"\n{lab}: couldn't get data ({e}). Check by hand."
+    day = us_open_npt(next_session(df.index[-1].normalize()))
+    if s["state"] == "new":
+        pos = (s["close"] - s["low"]) / (s["high"] - s["low"]) * 100
+        body = (f"{lab}: BUY at the open, {day} Nepal time.\n"
+                f"  Close {s['close']:,.1f} is in the bottom {pos:.0f}% of the last {WR_LB} days' range "
+                f"({s['low']:,.1f}-{s['high']:,.1f}) and above SMA{WR_SMA} {s['sma']:,.1f}.\n"
+                f"  Stop loss: {WR_STOP_PCT:.0f}% below your fill. No take profit: I'll tell you when to close.")
+    elif s["state"] == "exit":
+        pct = (s["close"] / s["entry"] - 1) * 100
+        body = f"{lab}: CLOSE at the open, {day} Nepal time ({s['why']}; {pct:+.2f}% so far from ~{s['entry']:,.1f})."
+    elif s["state"] == "open":
+        pct = (s["close"] / s["entry"] - 1) * 100
+        body = (f"{lab}: HOLD (day {s['day_no']} of {WR_MAX_DAYS}, bought {s['entry_day']:%a %d %b} ~{s['entry']:,.1f}, {pct:+.2f}%).\n"
+                f"  Close signal comes when the index closes above {s['mid']:,.1f} (middle of the {WR_LB}-day range). "
+                f"Stop stays {WR_STOP_PCT:.0f}% below your fill.")
+    elif s["state"] == "stopped":
+        body = f"{lab}: stop loss was hit yesterday ({(s['px'] / s['entry'] - 1) * 100:+.2f}%). If yours is still open, close it."
+    else:
+        if not test:
+            return None
+        body = (f"{lab}: no trade (close {s['close']:,.1f}, {WR_LB}-day range {s['low']:,.1f}-{s['high']:,.1f}, "
+                f"SMA{WR_SMA} {s['sma']:,.1f}).")
+    return header(title, [name], test) + "\n" + body + \
         "\n\nLevels are from the cash index (Yahoo). Use the % on your own MT5 price."
 
 
@@ -892,6 +993,7 @@ def main() -> None:
         if now.weekday() in (1, 2, 3, 4, 5) and now.hour == 1:
             jobs.append("rsi2")
             jobs.append("d5")
+            # "wr" (Williams %R on US30) is on hold: too big for the real account at 0.01 lot. Re-add here to switch it on.
             jobs.append("keltner")
             jobs.append("keltner_dax")
             jobs.append("tom")
@@ -916,8 +1018,8 @@ def main() -> None:
                        "dax_open": dax_open_message}[job](now, test)
                 if msg:
                     send(msg)
-            elif job in ("rsi2", "d5", "keltner", "keltner_dax", "tom", "btc", "drop"):
-                msg = {"rsi2": rsi2_message, "d5": d5_message, "keltner": keltner_message, "keltner_dax": keltner_dax_message,
+            elif job in ("rsi2", "d5", "wr", "keltner", "keltner_dax", "tom", "btc", "drop"):
+                msg = {"rsi2": rsi2_message, "d5": d5_message, "wr": wr_message, "keltner": keltner_message, "keltner_dax": keltner_dax_message,
                        "tom": tom_message, "btc": btc_message, "drop": drop_message}[job](now, test)
                 if msg:
                     send(msg)

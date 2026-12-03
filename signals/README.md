@@ -99,3 +99,19 @@ In this repo: **Settings → Secrets and variables → Actions**
 - Prices come from Yahoo Finance and can differ slightly from your broker. Check the levels on your broker's chart.
 - Broker time = New York time + 7 hours (GMT+2 winter / GMT+3 summer), the standard for MT4/MT5 brokers.
 - Not financial advice. Paper trade first.
+
+
+### Williams %R dip-buy rules (US30, long only) — ON HOLD (not sent)
+- Switched off Dec 2026: 0.01 lot of US30 on Elev8 is $0.10/point, too big for the small real account. The code stays in signals.py (wr_message); add "wr" back to the Tue–Sat job list to switch it on.
+- From Larry Williams, *A Winning Futures Trading Strategy* (1989), using a 5-day range instead of his 10 days.
+- Signal: the Dow's close is in the **bottom 10% of the last 5 days' high–low range** and **above its 200-day simple average**.
+- Buy at the next US open (~8:15pm Nepal in winter). Close at the next open after a close **above the middle of the 5-day range**, or after 10 days. 5% emergency stop.
+- Backtest (Dow daily, 2008–Nov 2026, open-to-open, 3 bp costs): ~9.5 trades a year, 80% winners, PF 1.88 (1.99 before 2022, 1.65 after), 1.71 without its 5 best trades, max drawdown −8%.
+  Every nearby setting passed in both periods (trigger 5–25%, trend filter 100–250 days, range 5–20 days, three exits); random bull-market entries with the same exits averaged +0.05% a trade vs +0.39%; still PF 1.66+ at 3× costs. Monthly correlation with Turnaround Tuesday on US30: 0.09.
+- Gold version also passed but is on hold (0.01 lot is too big for a small real account).
+
+
+### Which account (line in every message)
+Every message now says **Account: REAL account OK, 0.01-0.02 lot** (USDJPY only) or **Account: DEMO account only**.
+On Elev8 at 0.01 lot, US30 moves $0.10 per point, so a normal index loss is $50-100: too big for the small real account.
+To move a market to the real account later, add its MT5 name to `REAL_OK` in signals.py.
