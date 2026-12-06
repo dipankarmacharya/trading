@@ -31,6 +31,7 @@
 Broker time = New York time + 7h (GMT+2 winter / GMT+3 summer, standard for MT brokers).
 Data: Yahoo Finance via yfinance (free, can occasionally fail or differ slightly from your broker).
 """
+import math
 import os
 import sys
 from datetime import datetime, timedelta, timezone
@@ -162,13 +163,21 @@ def tt_signal(df: pd.DataFrame, today: pd.Timestamp, max_age_days: int):
     """Return (friday_date, close, sma) for the latest Friday within max_age_days, or None."""
     d = df.copy()
     d.index = d.index.tz_localize(None) if d.index.tz is not None else d.index
+    raw_fridays = d[(d.index.dayofweek == 4) & (d.index.normalize() <= today)
+                    & (d.index.normalize() >= today - pd.Timedelta(days=max_age_days))]
+    d = d.dropna(subset=["Close"])               # Yahoo sometimes returns a row with no prices
     d["sma"] = d["Close"].rolling(SMA_LEN).mean()
     fridays = d[(d.index.dayofweek == 4) & (d.index.normalize() <= today)
                 & (d.index.normalize() >= today - pd.Timedelta(days=max_age_days))]
     if fridays.empty:
+        if not raw_fridays.empty:                # Friday row exists but its prices are missing
+            raise RuntimeError("Friday's close is missing in the data feed")
         return None
     row = fridays.iloc[-1]
-    return fridays.index[-1], float(row["Close"]), float(row["sma"])
+    close, sma = float(row["Close"]), float(row["sma"])
+    if not (math.isfinite(close) and math.isfinite(sma)):
+        raise RuntimeError(f"bad price data (close={close}, SMA{SMA_LEN}={sma})")
+    return fridays.index[-1], close, sma
 
 
 def tt_message(now_utc: datetime, reminder: bool, test: bool = False) -> str | None:
