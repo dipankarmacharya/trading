@@ -129,6 +129,27 @@ def usdjpy_levels(df: pd.DataFrame, day: pd.Timestamp):
     return float(rng["High"].max()), float(rng["Low"].min())
 
 
+def usdjpy_after_range(df: pd.DataFrame, day: pd.Timestamp, hi: float, lo: float):
+    """What price did after 06:00 broker. Returns (first_side, first_time, both_hit, last_price).
+    first_side: +1 if the range high broke first, -1 if the low broke first, 0 if neither yet."""
+    idx = df.index.tz_convert(NY).tz_localize(None) + BROKER_OFFSET
+    b = df.set_axis(idx)
+    after = b[(b.index.normalize() == day) & (b.index.hour >= 6)]
+    if after.empty:
+        return 0, None, False, None
+    up = after.index[after["High"] >= hi]
+    dn = after.index[after["Low"] <= lo]
+    last = float(after["Close"].iloc[-1])
+    if len(up) == 0 and len(dn) == 0:
+        return 0, None, False, last
+    if len(dn) == 0 or (len(up) and up[0] < dn[0]):
+        side, t0 = 1, up[0]
+    else:
+        side, t0 = -1, dn[0]
+    both = len(up) > 0 and len(dn) > 0
+    return side, t0, both, last
+
+
 def usdjpy_message(now_utc: datetime, test: bool = False) -> str:
     bnow = broker_now(now_utc)
     day = bnow.normalize()
@@ -144,11 +165,36 @@ def usdjpy_message(now_utc: datetime, test: bool = False) -> str:
         header(f"USDJPY morning breakout, {day:%a %d %b}", ["USDJPY"], test),
         f"Range 03:00-06:00 broker time: {pips:.1f} pips",
         "",
-        f"BUY STOP  {hi:.3f}  (stop loss {lo:.3f})",
-        f"SELL STOP {lo:.3f}  (stop loss {hi:.3f})",
-        "When one fills, cancel the other. No take profit.",
-        f"Close anything open and cancel unfilled orders at {close_t} Nepal time (18:00 broker).",
     ]
+    try:
+        side, t0, both, last = usdjpy_after_range(df, day, hi, lo)
+    except Exception:
+        side, t0, both, last = 0, None, False, None
+    if side == 0:
+        lines += [
+            f"BUY STOP  {hi:.3f}  (stop loss {lo:.3f})",
+            f"SELL STOP {lo:.3f}  (stop loss {hi:.3f})",
+            "When one fills, cancel the other. No take profit.",
+        ]
+    elif both:
+        first = "high" if side == 1 else "low"
+        lines += [
+            f"NO TRADE TODAY: price already broke the range {first} at {t0:%H:%M} broker "
+            f"and then hit the other side (that trade's stop). Don't place any orders.",
+        ]
+    else:
+        lvl, stp, word = (hi, lo, "BUY") if side == 1 else (lo, hi, "SELL")
+        late = abs(last - lvl) * 100
+        risk = abs(last - stp) * 100
+        lines += [
+            f"BREAKOUT ALREADY HAPPENED: price broke the range {'high' if side == 1 else 'low'} "
+            f"{lvl:.3f} at {t0:%H:%M} broker, so MT5 won't accept a {'buy' if side == 1 else 'sell'} stop there.",
+            f"{word} AT MARKET now (last price ~{last:.3f}, {late:.1f} pips past the level), "
+            f"stop loss {stp:.3f} (~{risk:.0f} pips risk).",
+            f"Do NOT place the {'sell' if side == 1 else 'buy'} stop. No take profit.",
+            "If price has already run far past the level, skipping today is fine.",
+        ]
+    lines.append(f"Close anything open and cancel unfilled orders at {close_t} Nepal time (18:00 broker).")
     if ACCOUNT_SIZE > 0:
         risk_usd = ACCOUNT_SIZE * RISK_PCT / 100
         loss_per_lot = 100_000 * (hi - lo) / hi             # USD lost per 1.00 lot if stopped
