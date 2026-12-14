@@ -61,6 +61,9 @@ MT5_NAME = {
 }
 
 
+NOTRADE = "If you don't have this trade, do nothing."
+
+
 def label(name: str) -> str:
     """'Nasdaq 100' -> 'NAS100 (Nasdaq 100)'."""
     mt5 = MT5_NAME.get(name, name)
@@ -243,17 +246,18 @@ def tt_message(now_utc: datetime, reminder: bool, test: bool = False) -> str | N
             any_signal = True
             stop = close * (1 - EMERGENCY_STOP_PCT / 100)
             if reminder:
-                lines.append(f"{label(name)}: you should be in a trade. SELL at Tuesday's close "
-                             f"(US close is ~2:45am Wednesday Nepal time in winter, ~1:45am in summer).")
+                lines.append(f"{label(name)}: CLOSE your BUY at Tuesday's US close "
+                             f"(~2:45am Wednesday Nepal time in winter, ~1:45am in summer). {NOTRADE}")
             else:
-                lines.append(f"{label(name)}: BUY at Monday's open. Friday close {close:,.1f} < SMA{SMA_LEN} {sma:,.1f}. "
-                             f"Emergency stop ~{EMERGENCY_STOP_PCT:.0f}% below entry (index level ~{stop:,.0f}).")
+                lines.append(f"{label(name)}: OPEN BUY at Monday's open. Friday close {close:,.1f} < SMA{SMA_LEN} {sma:,.1f}.\n"
+                             f"  Stop loss: ~{EMERGENCY_STOP_PCT:.0f}% below your fill (emergency only, index ~{stop:,.0f}). "
+                             f"No take profit. Close: Tuesday at the US close.")
         else:
             lines.append(f"{label(name)}: no trade (Friday close {close:,.1f} >= SMA{SMA_LEN} {sma:,.1f}).")
     us_signal = any_signal
     if not reminder and any_signal:
-        lines.append("US: market reopens about 3:45am Monday Nepal time; buy as soon as you can after that. "
-                     "Sell Tuesday at the close.")
+        lines.append("US: market reopens about 3:45am Monday Nepal time; open the BUY as soon as you can after that. "
+                     "Close it Tuesday at the US close.")
     dax_line, dax_signal = tt_dax_line(now_utc, reminder)
     lines.append("")
     lines.append(dax_line)
@@ -294,13 +298,13 @@ def tt_dax_line(now_utc: datetime, reminder: bool):
         return f"{lab}: signal, but Monday is a German market holiday, so no trade this week.", False
     tue = next_xetra_session(mon)
     if reminder:
-        return (f"{lab}: you should be in a trade. SELL at the DAX close today, {de_time_npt(tue, '17:30')} Nepal time.",
+        return (f"{lab}: CLOSE your BUY at the DAX close today, {de_time_npt(tue, '17:30')} Nepal time. {NOTRADE}",
                 True)
     stop = close * (1 - EMERGENCY_STOP_PCT / 100)
-    return (f"{lab}: BUY at the DAX open, {de_time_npt(mon, '09:00')} Nepal time. "
+    return (f"{lab}: OPEN BUY at the DAX open, {de_time_npt(mon, '09:00')} Nepal time. "
             f"Friday close {close:,.1f} < SMA{SMA_LEN} {sma:,.1f}.\n"
-            f"  SELL at the DAX close Tuesday, {de_time_npt(tue, '17:30')} Nepal time. "
-            f"Emergency stop ~{EMERGENCY_STOP_PCT:.0f}% below entry (index ~{stop:,.0f}).", True)
+            f"  Stop loss: ~{EMERGENCY_STOP_PCT:.0f}% below your fill (emergency only, index ~{stop:,.0f}). No take profit.\n"
+            f"  Close: Tuesday at the DAX close, {de_time_npt(tue, '17:30')} Nepal time.", True)
 
 
 # ---------------------------------------------------------------- RSI(2) pullback
@@ -411,7 +415,7 @@ def rsi2_message(now_utc: datetime, test: bool = False) -> str | None:
             anything = True
             day = next_session(last_day)
             lines.append(
-                f"{label(name)}: BUY at the open, {us_open_npt(day)} Nepal time"
+                f"{label(name)}: OPEN BUY at the open, {us_open_npt(day)} Nepal time"
                 f"{' (HALF size: NAS100 is split with Double-5)' if name in RSI2_HALF else ''}.\n"
                 f"  RSI(2) {s['rsi']:.1f} < {RSI2_ENTRY}, close {s['close']:,.1f} above EMA{RSI2_EMA} {s['ema']:,.1f}.\n"
                 f"  Stop loss: {RSI2_STOP_PCT:.0f}% below your fill price.\n"
@@ -424,11 +428,11 @@ def rsi2_message(now_utc: datetime, test: bool = False) -> str | None:
             day = next_session(last_day)
             if s["tp"] <= s["close"]:
                 lines.append(
-                    f"{label(name)}: CLOSE at the open, {us_open_npt(day)} Nepal time. "
-                    f"The exit level {s['tp']:,.1f} is already below the price.")
+                    f"{label(name)}: CLOSE your BUY at the open, {us_open_npt(day)} Nepal time. "
+                    f"The exit level {s['tp']:,.1f} is already below the price. {NOTRADE}")
                 continue
             lines.append(
-                f"{label(name)}: HOLD (day {s['day_no']} of {RSI2_MAX_DAYS}, bought {s['entry_day']:%a %d %b} ~{s['entry']:,.1f}).\n"
+                f"{label(name)}: HOLD your BUY (day {s['day_no']} of {RSI2_MAX_DAYS}, opened {s['entry_day']:%a %d %b} ~{s['entry']:,.1f}). {NOTRADE}\n"
                 f"  Move take profit to {(s['tp'] / s['close'] - 1) * 100:+.2f}% from yesterday's close (index {s['tp']:,.1f}).\n"
                 f"  Stop loss stays at {RSI2_STOP_PCT:.0f}% below your fill.")
             if s["day_no"] == RSI2_MAX_DAYS - 1:
@@ -436,8 +440,8 @@ def rsi2_message(now_utc: datetime, test: bool = False) -> str | None:
         elif s["state"] == "closed":
             anything = True
             pct = (s["px"] / s["entry"] - 1) * 100
-            lines.append(f"{label(name)}: trade closed yesterday by {s['how']} ({pct:+.2f}%). "
-                         f"If yours is still open, close it.")
+            lines.append(f"{label(name)}: BUY closed yesterday by {s['how']} ({pct:+.2f}%). "
+                         f"If yours is still open, CLOSE it now. {NOTRADE}")
         else:
             lines.append(f"{label(name)}: no trade (RSI(2) {s['rsi']:.1f}, "
                          f"{'above' if s['close'] > s['ema'] else 'below'} EMA{RSI2_EMA}).")
@@ -505,18 +509,18 @@ def d5_message(now_utc: datetime, test: bool = False) -> str | None:
         return header("Double-5 (Connors) on NAS100", [name], test) + f"\n{lab}: couldn't get data ({e}). Check by hand."
     day = us_open_npt(next_session(df.index[-1].normalize()))
     if s["state"] == "new":
-        body = (f"{lab}: BUY at the open, {day} Nepal time (HALF size: NAS100 is split with RSI(2)).\n"
+        body = (f"{lab}: OPEN BUY at the open, {day} Nepal time (HALF size: NAS100 is split with RSI(2)).\n"
                 f"  Close {s['close']:,.1f} is the lowest close of the last {D5_N} days and above SMA{D5_SMA} {s['sma']:,.1f}.\n"
                 f"  Stop loss: {D5_STOP_PCT:.0f}% below your fill. No take profit: I'll tell you when to close.")
     elif s["state"] == "exit":
         pct = (s["close"] / s["entry"] - 1) * 100
-        body = f"{lab}: CLOSE at the open, {day} Nepal time ({s['why']}; {pct:+.2f}% so far from ~{s['entry']:,.1f})."
+        body = f"{lab}: CLOSE your BUY at the open, {day} Nepal time ({s['why']}; {pct:+.2f}% so far from ~{s['entry']:,.1f}). {NOTRADE}"
     elif s["state"] == "open":
         pct = (s["close"] / s["entry"] - 1) * 100
-        body = (f"{lab}: HOLD (day {s['day_no']} of {D5_MAX_DAYS}, bought {s['entry_day']:%a %d %b} ~{s['entry']:,.1f}, {pct:+.2f}%).\n"
+        body = (f"{lab}: HOLD your BUY (day {s['day_no']} of {D5_MAX_DAYS}, bought {s['entry_day']:%a %d %b} ~{s['entry']:,.1f}, {pct:+.2f}%).\n"
                 f"  Close signal comes when the index closes at a {D5_N}-day high (now {s['high5']:,.1f}). Stop stays {D5_STOP_PCT:.0f}% below your fill.")
     elif s["state"] == "stopped":
-        body = f"{lab}: stop loss was hit yesterday ({(s['px'] / s['entry'] - 1) * 100:+.2f}%). If yours is still open, close it."
+        body = f"{lab}: BUY hit its stop loss yesterday ({(s['px'] / s['entry'] - 1) * 100:+.2f}%). If yours is still open, CLOSE it now. {NOTRADE}"
     else:
         if not test:
             return None
@@ -589,20 +593,20 @@ def wr_message(now_utc: datetime, test: bool = False) -> str | None:
     day = us_open_npt(next_session(df.index[-1].normalize()))
     if s["state"] == "new":
         pos = (s["close"] - s["low"]) / (s["high"] - s["low"]) * 100
-        body = (f"{lab}: BUY at the open, {day} Nepal time.\n"
+        body = (f"{lab}: OPEN BUY at the open, {day} Nepal time.\n"
                 f"  Close {s['close']:,.1f} is in the bottom {pos:.0f}% of the last {WR_LB} days' range "
                 f"({s['low']:,.1f}-{s['high']:,.1f}) and above SMA{WR_SMA} {s['sma']:,.1f}.\n"
                 f"  Stop loss: {WR_STOP_PCT:.0f}% below your fill. No take profit: I'll tell you when to close.")
     elif s["state"] == "exit":
         pct = (s["close"] / s["entry"] - 1) * 100
-        body = f"{lab}: CLOSE at the open, {day} Nepal time ({s['why']}; {pct:+.2f}% so far from ~{s['entry']:,.1f})."
+        body = f"{lab}: CLOSE your BUY at the open, {day} Nepal time ({s['why']}; {pct:+.2f}% so far from ~{s['entry']:,.1f}). {NOTRADE}"
     elif s["state"] == "open":
         pct = (s["close"] / s["entry"] - 1) * 100
-        body = (f"{lab}: HOLD (day {s['day_no']} of {WR_MAX_DAYS}, bought {s['entry_day']:%a %d %b} ~{s['entry']:,.1f}, {pct:+.2f}%).\n"
+        body = (f"{lab}: HOLD your BUY (day {s['day_no']} of {WR_MAX_DAYS}, opened {s['entry_day']:%a %d %b} ~{s['entry']:,.1f}, {pct:+.2f}%).\n"
                 f"  Close signal comes when the index closes above {s['mid']:,.1f} (middle of the {WR_LB}-day range). "
                 f"Stop stays {WR_STOP_PCT:.0f}% below your fill.")
     elif s["state"] == "stopped":
-        body = f"{lab}: stop loss was hit yesterday ({(s['px'] / s['entry'] - 1) * 100:+.2f}%). If yours is still open, close it."
+        body = f"{lab}: BUY hit its stop loss yesterday ({(s['px'] / s['entry'] - 1) * 100:+.2f}%). If yours is still open, CLOSE it now. {NOTRADE}"
     else:
         if not test:
             return None
@@ -727,7 +731,7 @@ def _keltner_message(now_utc, test, title, symbol, get_daily, open_str, long_onl
         return header(title, [name], test) + \
             f"\n{lab}: couldn't get data ({e}). Check by hand."
     day = open_str(df.index[-1].normalize())
-    word = {1: "BUY", -1: "SELL (short)"}
+    word = {1: "OPEN BUY", -1: "OPEN SELL (short)"}
     if s["state"] == "new":
         pct = s["stop_dist"] / s["close"] * 100
         body = (f"{lab}: {word[s['side']]} at the open, {day} Nepal time.\n"
@@ -738,14 +742,14 @@ def _keltner_message(now_utc, test, title, symbol, get_daily, open_str, long_onl
                 f"  No fixed take profit: I'll tell you when to close.")
     elif s["state"] == "open":
         dist = abs(s["close"] - s["stop"]) / s["close"] * 100
-        body = (f"{lab}: HOLD your {'long' if s['side'] == 1 else 'short'} "
+        body = (f"{lab}: HOLD your {'BUY' if s['side'] == 1 else 'SELL'} "
                 f"(opened {s['entry_day']:%a %d %b} ~{s['entry']:,.1f}). "
-                f"Stop stays where you set it (now {dist:.2f}% away on the index).")
+                f"Stop stays where you set it (now {dist:.2f}% away on the index). {NOTRADE}")
     elif s["state"] == "exit":
-        body = f"{lab}: CLOSE your {'long' if s['side'] == 1 else 'short'} at the open, {day} Nepal time."
+        body = f"{lab}: CLOSE your {'BUY' if s['side'] == 1 else 'SELL'} at the open, {day} Nepal time. {NOTRADE}"
     elif s["state"] == "stopped":
         pct = s["side"] * (s["px"] / s["entry"] - 1) * 100
-        body = f"{lab}: trade hit its stop loss yesterday ({pct:+.2f}%). If yours is still open, close it."
+        body = f"{lab}: {'BUY' if s['side'] == 1 else 'SELL'} hit its stop loss yesterday ({pct:+.2f}%). If yours is still open, CLOSE it now. {NOTRADE}"
     else:
         if not test:
             return None
@@ -813,19 +817,19 @@ def tom_message(now_utc: datetime, test: bool = False) -> str | None:
         return header(title, [name], test) + f"\n{lab}: couldn't get data ({e}). Check by hand."
     day = us_open_npt(next_session(df.index[-1]))
     if s["state"] == "new":
-        body = (f"{lab}: BUY at the open, {day} Nepal time.\n"
+        body = (f"{lab}: OPEN BUY at the open, {day} Nepal time.\n"
                 f"  Month-end window starts (hold about 7 trading days).\n"
                 f"  Stop loss: {TOM_STOP_PCT:.0f}% below your fill (emergency only).\n"
                 f"  No take profit: I'll tell you when to close (after the 3rd trading day of next month).")
     elif s["state"] == "open":
-        body = (f"{lab}: HOLD your long (opened {s['entry_day']:%a %d %b} ~{s['entry']:,.1f}, "
-                f"now {(s['close'] / s['entry'] - 1) * 100:+.2f}%).")
+        body = (f"{lab}: HOLD your BUY (opened {s['entry_day']:%a %d %b} ~{s['entry']:,.1f}, "
+                f"now {(s['close'] / s['entry'] - 1) * 100:+.2f}%). {NOTRADE}")
     elif s["state"] == "exit":
-        body = (f"{lab}: CLOSE your long at the open, {day} Nepal time "
-                f"({(s['close'] / s['entry'] - 1) * 100:+.2f}% so far).")
+        body = (f"{lab}: CLOSE your BUY at the open, {day} Nepal time "
+                f"({(s['close'] / s['entry'] - 1) * 100:+.2f}% so far). {NOTRADE}")
     elif s["state"] == "stopped":
-        body = (f"{lab}: trade hit its {TOM_STOP_PCT:.0f}% stop yesterday "
-                f"({(s['px'] / s['entry'] - 1) * 100:+.2f}%). If yours is still open, close it.")
+        body = (f"{lab}: BUY hit its {TOM_STOP_PCT:.0f}% stop yesterday "
+                f"({(s['px'] / s['entry'] - 1) * 100:+.2f}%). If yours is still open, CLOSE it now. {NOTRADE}")
     else:
         if not test:
             return None
@@ -877,20 +881,20 @@ def btc_message(now_utc: datetime, test: bool = False) -> str | None:
         gap = (st["close"] / st["sma"] - 1) * 100
         if st["state"] == "buy":
             anything = True
-            lines.append(f"{lab}: BUY now (as soon as you see this).\n"
+            lines.append(f"{lab}: OPEN BUY now (as soon as you see this).\n"
                          f"  This morning's daily close {st['close']:,.0f} went above the {BTC_SMA}-day average {st['sma']:,.0f}.\n"
                          f"  No stop loss and no take profit: hold until I send CLOSE." + size)
         elif st["state"] == "sell":
             anything = True
-            lines.append(f"{lab}: CLOSE your long now. This morning's daily close {st['close']:,.0f} fell below "
-                         f"the {BTC_SMA}-day average {st['sma']:,.0f}. Stay in cash until the next BUY.")
+            lines.append(f"{lab}: CLOSE your BUY now. This morning's daily close {st['close']:,.0f} fell below "
+                         f"the {BTC_SMA}-day average {st['sma']:,.0f}. Stay in cash until the next OPEN BUY. {NOTRADE}")
         elif st["since"] == c.index[-2]:      # repeat yesterday's signal once, in case a run was missed
             anything = True
             lines.append(f"{lab}: reminder, yesterday's signal was "
-                         f"{'BUY (hold until I send CLOSE)' if st['state'] == 'long' else 'CLOSE (stay in cash)'}. "
+                         f"{'OPEN BUY (hold until I send CLOSE)' if st['state'] == 'long' else 'CLOSE your BUY (stay in cash)'}. "
                          f"If you already did it, ignore this." + (size if st["state"] == "long" else ""))
         else:
-            lines.append(f"{lab}: {'HOLD long' if st['state'] == 'long' else 'stay in cash'} "
+            lines.append(f"{lab}: {'HOLD your BUY' if st['state'] == 'long' else 'no trade, stay in cash'} "
                          f"(since {st['since']:%d %b}; close {st['close']:,.0f} is {gap:+.1f}% vs the {BTC_SMA}-day average).")
     if not anything and not test:
         return None
@@ -931,16 +935,17 @@ def drop_message(now_utc: datetime, test: bool = False) -> str | None:
         new, prev = bool(sig.iloc[-1]), bool(sig.iloc[-2])
         if new and prev:
             anything = True
-            lines.append(f"{lab}: HOLD. Another signal, so DON'T sell at the {us_open_npt(d1)} Nepal open. "
-                         f"Sell at the open {us_open_npt(d2)} Nepal time instead.")
+            lines.append(f"{lab}: HOLD your BUY. Another signal, so DON'T close it at the {us_open_npt(d1)} Nepal open. "
+                         f"CLOSE it at the open {us_open_npt(d2)} Nepal time instead. {NOTRADE}")
         elif new:
             anything = True
-            lines.append(f"{lab}: BUY at the open, {us_open_npt(d1)} Nepal time.\n"
-                         f"  SELL at the next open, {us_open_npt(d2)} Nepal time (1-day trade).\n"
-                         f"  No stop or take profit. Keep the size moderate: a bad overnight gap can cost 5-10%.")
+            lines.append(f"{lab}: OPEN BUY at the open, {us_open_npt(d1)} Nepal time.\n"
+                         f"  Close: at the next open, {us_open_npt(d2)} Nepal time (1-day trade).\n"
+                         f"  Stop loss: none (time exit). No take profit. Keep the size moderate: a bad overnight gap can cost 5-10%.")
         elif prev:
             anything = True
-            lines.append(f"{lab}: SELL your 1-day trade at the open, {us_open_npt(d1)} Nepal time.")
+            lines.append(f"{lab}: CLOSE your BUY (1-day trade) at the open, {us_open_npt(d1)} Nepal time. "
+                         f"This is NOT a new sell. {NOTRADE}")
         else:
             lines.append(f"{lab}: no trade.")
     if not anything and not test:
@@ -952,7 +957,7 @@ def drop_message(now_utc: datetime, test: bool = False) -> str | None:
 # ---------------------------------------------------------------- main
 # ---------------------------------------------------------------- reminders (sent only when a job is asked for by name)
 import re as _re
-_ACTION = _re.compile(r": (BUY|SELL|CLOSE)\b.*\bat the (DAX )?open")
+_ACTION = _re.compile(r": (OPEN BUY|OPEN SELL|CLOSE)\b.*\bat the (DAX )?open")
 
 
 def _open_actions(msgs) -> list:
