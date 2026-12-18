@@ -958,9 +958,10 @@ def drop_message(now_utc: datetime, test: bool = False) -> str | None:
 # ---------------------------------------------------------------- reminders (sent only when a job is asked for by name)
 import re as _re
 _ACTION = _re.compile(r": (OPEN BUY|OPEN SELL|CLOSE)\b.*\bat the (DAX )?open")
+_HOLD = _re.compile(r": HOLD your (BUY|SELL)\b")
 
 
-def _open_actions(msgs) -> list:
+def _open_actions(msgs, pattern=_ACTION) -> list:
     """Pull the 'BUY/SELL/CLOSE ... at the open' blocks (with their indented detail lines) out of morning messages."""
     out = []
     for title, text in msgs:
@@ -970,7 +971,7 @@ def _open_actions(msgs) -> list:
         i = 0
         while i < len(lines):
             ln = lines[i]
-            if _ACTION.search(ln) and not ln.startswith(" "):
+            if pattern.search(ln) and not ln.startswith(" "):
                 block = [ln]
                 j = i + 1
                 while j < len(lines) and lines[j].startswith("  "):
@@ -1005,9 +1006,12 @@ def us_open_message(now_utc: datetime, test: bool = False) -> str | None:
         except Exception as e:
             msgs.append((title, f"X: couldn't check ({e}). Look at this morning's message."))
     acts = _open_actions(msgs)
-    if not acts and not test:
+    holds = _open_actions(msgs, _HOLD)
+    if not acts and not holds and not test:
         return None
-    body = "\n\n".join(acts) if acts else "(test) No orders at tonight's open."
+    body = "\n\n".join(acts) if acts else "No new orders at tonight's open."
+    if holds:
+        body += "\n\nKEEP OPEN tonight, don't close (only if you have these trades):\n\n" + "\n\n".join(holds)
     return (header(f"US open in ~30 min ({us_open_npt(today)} Nepal): tonight's orders",
                    ["S&P 500", "Nasdaq 100"], test) + "\n" + body +
             "\n\nSame orders as this morning's messages. If you already placed them, ignore this.")
@@ -1030,9 +1034,12 @@ def dax_open_message(now_utc: datetime, test: bool = False) -> str | None:
         except Exception as e:
             msgs.append(("Turnaround Tuesday", f"X: couldn't check ({e})."))
     acts = _open_actions(msgs)
-    if not acts and not test:
+    holds = _open_actions(msgs, _HOLD)
+    if not acts and not holds and not test:
         return None
-    body = "\n\n".join(acts) if acts else "(test) No orders at today's DAX open."
+    body = "\n\n".join(acts) if acts else "No new orders at today's DAX open."
+    if holds:
+        body += "\n\nKEEP OPEN today, don't close (only if you have these trades):\n\n" + "\n\n".join(holds)
     return (header(f"DAX open in ~30 min ({dax_open_npt(today)} Nepal): today's orders", ["DAX 40"], test) + "\n" + body +
             "\n\nSame orders as the earlier messages. If you already placed them, ignore this.")
 
