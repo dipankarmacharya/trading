@@ -11,12 +11,13 @@ import numpy as np, pandas as pd
 warnings.filterwarnings("ignore")
 exec(open("backtest/daily_scan.py").read().split('if __name__')[0])   # run(), daylist(), st(), prep(), binance()
 
-PAIRS = {  # dukascopy name: (divisor, round-trip cost in price, $ per 1.0 price move at 0.01 lot)
-    "USDJPY": (1000, 0.018, None), "EURUSD": (100000, 0.00012, 1000), "GBPUSD": (100000, 0.00018, 1000),
-    "AUDUSD": (100000, 0.00015, 1000), "USDCAD": (100000, 0.0002, None), "USDCHF": (100000, 0.0002, None),
-    "EURJPY": (1000, 0.025, None), "GBPJPY": (1000, 0.035, None), "EURGBP": (100000, 0.00015, None),
-    "XAUUSD": (1000, 0.40, 1.0),
-}
+PAIRS = {}   # filled from data/: pair -> (pip multiplier, round-trip cost, None)
+import glob, os
+for f in sorted(glob.glob("data/*.csv")):
+    sym = os.path.basename(f)[:-4]
+    sp = pd.read_csv(f, usecols=["spread"]).spread.median()
+    pipm = 100 if sym.endswith("JPY") else 10000
+    PAIRS[sym] = (1000 if sym.endswith("JPY") else 100000, sp + 0.2 / pipm, None)   # median FXCM spread + 0.2 pip slippage
 SPLIT = pd.Timestamp("2021-01-01", tz="UTC")
 
 def duka_month(sym, y, m, div):
@@ -39,9 +40,9 @@ def duka_month(sym, y, m, div):
     return d[d.v > 0][["o", "h", "l", "c"]]
 
 def duka(sym, div):
-    d = pd.read_csv(f"data/{sym}.csv", index_col=0, parse_dates=True)
+    d = pd.read_csv(f"data/{sym}.csv", index_col=0)
     d.index = pd.to_datetime(d.index, utc=True)
-    print(f"{sym}: {len(d)} hourly bars, {d.index[0].date()} .. {d.index[-1].date()}", flush=True)
+    d = d[["o", "h", "l", "c"]]
     return d[d.index.dayofweek < 5]
 
 def yearly(t):
@@ -52,11 +53,16 @@ for sym, (div, cost, usd) in PAIRS.items():
     try: DATA[sym] = duka(sym, div)
     except Exception as e: print(sym, "download failed", repr(e)[:120], flush=True)
 
+print("costs used (round trip):", {k: round(v[1], 5) for k, v in PAIRS.items()})
 print("\n######## PART 1: 10-year check of the 18 Dec candidates (spot data)", flush=True)
 for name, sym, S, L, E in (("USDJPY bot rule", "USDJPY", 1, 3, 16), ("Gold Asian range", "XAUUSD", 1, 2, 16),
                            ("Gold 01-04 exit 16", "XAUUSD", 1, 3, 16), ("GBPUSD London range", "GBPUSD", 4, 3, 20)):
-    if sym not in DATA: continue
-    d = prep(DATA[sym]); t = run(daylist(d), S, L, E, PAIRS[sym][1])
+    if sym == "XAUUSD":
+        g = yahoo("GC=F"); g = g[g.index.dayofweek < 5]; d = prep(g); cst = 0.40
+    elif sym in DATA:
+        d = prep(DATA[sym]); cst = PAIRS[sym][1]
+    else: continue
+    t = run(daylist(d), S, L, E, cst)
     a, b = t[t.day < SPLIT], t[t.day >= SPLIT]
     print(f"{name} ({S:02d}-{S+L:02d} UTC, exit {E}): ALL {st(t.R)} | 2016-20 {st(a.R)} | 2021-26 {st(b.R)}")
     print("   ", yearly(t))
