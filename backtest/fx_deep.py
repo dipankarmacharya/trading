@@ -56,8 +56,10 @@ for sym, (div, cost, usd) in PAIRS.items():
     except Exception as e: print(sym, "download failed", repr(e)[:120], flush=True)
 
 print("costs used (round trip):", {k: round(v[1], 5) for k, v in PAIRS.items()})
+import os
+ONLY3 = os.environ.get("ONLY3")
 print("\n######## PART 1: 10-year check of the 18 Dec candidates (spot data)", flush=True)
-for name, sym, S, L, E in (("USDJPY bot rule", "USDJPY", 1, 3, 16), ("Gold Asian range", "XAUUSD", 1, 2, 16),
+for name, sym, S, L, E in () if ONLY3 else (("USDJPY bot rule", "USDJPY", 1, 3, 16), ("Gold Asian range", "XAUUSD", 1, 2, 16),
                            ("Gold 01-04 exit 16", "XAUUSD", 1, 3, 16), ("GBPUSD London range", "GBPUSD", 4, 3, 20)):
     if sym == "XAUUSD":
         g = yahoo("GC=F"); g = g[g.index.dayofweek < 5]; d = prep(g); cst = 0.40
@@ -70,7 +72,7 @@ for name, sym, S, L, E in (("USDJPY bot rule", "USDJPY", 1, 3, 16), ("Gold Asian
     print("   ", yearly(t))
 
 print("\n######## PART 2: range-breakout rescan, fit 2016-2020 / test 2021-2026", flush=True)
-for sym, d0 in DATA.items():
+for sym, d0 in ({} if ONLY3 else DATA).items():
     cost = PAIRS[sym][1]; d = prep(d0); days = daylist(d); rows = []
     for S in range(0, 10):
         for L in (2, 3, 4):
@@ -96,7 +98,7 @@ for sym, d in DATA.items():
     for A in range(24):
         for n in range(1, 13):
             B = A + n
-            if B > 23: continue
+            if B > 20: continue          # avoid the 21-22 UTC rollover, when spreads widen and the bid dips
             r = (piv[B] - piv[A]).dropna()
             if len(r) < 1000: continue
             ins, oos = r[r.index < SPLIT], r[r.index >= SPLIT]
@@ -118,6 +120,7 @@ for sym, d in DATA.items():
 
 print("\n######## PART 4: BTC weekday range, normal vs double costs", flush=True)
 try:
+    if ONLY3: raise SystemExit
     b = binance("BTCUSDT"); b = prep(b[b.index.dayofweek < 5]); days = daylist(b)
     for E in (16, 20):
         for c in (0.0005, 0.001, 0.0015):
