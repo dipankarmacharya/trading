@@ -7,16 +7,19 @@ PAIRS = sys.argv[1:] or ["EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "NZDUSD", "USDC
          "AUDJPY", "NZDJPY", "CADJPY", "CHFJPY", "EURGBP", "EURCHF", "EURAUD", "GBPCHF", "AUDNZD", "AUDCAD", "EURCAD", "GBPAUD"]
 now = pd.Timestamp.utcnow()
 DEADLINE = time.time() + 25 * 60
+ERR = []
 def week(args):
     p, y, w = args
     if time.time() > DEADLINE: return None
     url = f"https://candledata.fxcorporate.com/H1/{p}/{y}/{w}.csv.gz"
     for k in range(5):
         try:
-            raw = urllib.request.urlopen(url, timeout=20).read()
+            req = urllib.request.Request(url, headers={"User-Agent": "curl/8.5.0", "Accept": "*/*"})
+            raw = urllib.request.urlopen(req, timeout=20).read()
             return pd.read_csv(io.BytesIO(gzip.decompress(raw)))
         except Exception as e:
             if "404" in str(e): return None
+            if not ERR: ERR.append(repr(e)[:150]); print(p, y, w, "first error:", ERR[0], flush=True)
             time.sleep(1 + k)
     return None
 os.makedirs("data", exist_ok=True)
