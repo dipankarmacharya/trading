@@ -72,7 +72,7 @@ def label(name: str) -> str:
 
 # Which account to use. Only these markets fit the small real account at 0.01 lot; everything else goes on the demo.
 # Checked Dec 2026: USDJPY 0.01 lot ~ $0.06/pip (a normal stop ~ $1-2); US30 0.01 lot = $0.10/point (a normal loss $50-100).
-REAL_OK = {"USDJPY": "REAL account OK, 0.01-0.02 lot"}
+REAL_OK = {"USDJPY": "REAL account OK (lot below)"}
 DEMO_NOTE = "DEMO account only (0.01 lot is too big for your real account)"
 
 
@@ -176,6 +176,7 @@ def usdjpy_message(now_utc: datetime, test: bool = False) -> str:
         side, t0, both, last = 0, None, False, None
     if side == 0:
         lines += [
+            usdjpy_lot_line(pips, hi),
             f"BUY STOP  {hi:.3f}  (stop loss {lo:.3f})",
             f"SELL STOP {lo:.3f}  (stop loss {hi:.3f})",
             "When one fills, cancel the other. No take profit.",
@@ -195,6 +196,7 @@ def usdjpy_message(now_utc: datetime, test: bool = False) -> str:
             f"{lvl:.3f} at {t0:%H:%M} broker, so MT5 won't accept a {'buy' if side == 1 else 'sell'} stop there.",
             f"{word} AT MARKET now (last price ~{last:.3f}, {late:.1f} pips past the level), "
             f"stop loss {stp:.3f} (~{risk:.0f} pips risk).",
+            usdjpy_lot_line(risk, last),
             f"Do NOT place the {'sell' if side == 1 else 'buy'} stop. No take profit.",
             "If price has already run far past the level, skipping today is fine.",
         ]
@@ -205,6 +207,16 @@ def usdjpy_message(now_utc: datetime, test: bool = False) -> str:
         lines.append(f"Size for ${ACCOUNT_SIZE:,.0f} at {RISK_PCT}% risk: {risk_usd / loss_per_lot:.2f} lots")
     lines.append("Levels are from Yahoo data. Check them against your broker's chart; small differences are normal.")
     return "\n".join(lines)
+
+
+def usdjpy_lot_line(stop_pips: float, price: float) -> str:
+    """One line: stop distance and a lot that keeps a full loss near USDJPY_RISK_USD (default $6.5)."""
+    risk_usd = float(os.environ.get("USDJPY_RISK_USD") or 6.5)
+    per_pip_001 = 1000 * 0.01 / price                      # $ per pip at 0.01 lot (~$0.062)
+    lot = int(risk_usd / (stop_pips * per_pip_001 * 100) * 100) / 100
+    lot = min(max(lot, 0.01), 0.05)
+    loss = stop_pips * per_pip_001 * lot * 100
+    return f"Stop distance: {stop_pips:.0f} pips -> use {lot:.2f} lot (lose ~${loss:.1f} if stopped)"
 
 
 # ---------------------------------------------------------------- Turnaround Tuesday
