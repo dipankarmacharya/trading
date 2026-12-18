@@ -17,7 +17,9 @@ for f in sorted(glob.glob("data/*.csv")):
     sym = os.path.basename(f)[:-4]
     sp = pd.read_csv(f, usecols=["spread"]).spread.median()
     pipm = 100 if sym.endswith("JPY") else 10000
-    PAIRS[sym] = (1000 if sym.endswith("JPY") else 100000, sp + 0.2 / pipm, None)   # median FXCM spread + 0.2 pip slippage
+    floor = {"EURUSD": 1.2, "USDJPY": 1.5, "GBPUSD": 1.6, "AUDUSD": 1.4, "USDCAD": 1.8, "USDCHF": 1.8,
+             "NZDUSD": 1.8, "EURGBP": 1.6, "EURJPY": 2.2, "EURCHF": 2.0, "AUDJPY": 2.2, "GBPJPY": 3.0}.get(sym, 2.5)
+    PAIRS[sym] = (1000 if sym.endswith("JPY") else 100000, max(sp + 0.2 / pipm, floor / pipm), None)   # retail-like spread + slippage, round trip
 SPLIT = pd.Timestamp("2021-01-01", tz="UTC")
 
 def duka_month(sym, y, m, div):
