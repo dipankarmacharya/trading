@@ -2,15 +2,18 @@
 import gzip, io, os, time, urllib.request
 import pandas as pd
 from concurrent.futures import ThreadPoolExecutor
-PAIRS = ["EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "NZDUSD", "USDCAD", "USDCHF", "EURJPY", "GBPJPY",
+import sys
+PAIRS = sys.argv[1:] or ["EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "NZDUSD", "USDCAD", "USDCHF", "EURJPY", "GBPJPY",
          "AUDJPY", "NZDJPY", "CADJPY", "CHFJPY", "EURGBP", "EURCHF", "EURAUD", "GBPCHF", "AUDNZD", "AUDCAD", "EURCAD", "GBPAUD"]
 now = pd.Timestamp.utcnow()
+DEADLINE = time.time() + 25 * 60
 def week(args):
     p, y, w = args
+    if time.time() > DEADLINE: return None
     url = f"https://candledata.fxcorporate.com/H1/{p}/{y}/{w}.csv.gz"
     for k in range(5):
         try:
-            raw = urllib.request.urlopen(url, timeout=30).read()
+            raw = urllib.request.urlopen(url, timeout=20).read()
             return pd.read_csv(io.BytesIO(gzip.decompress(raw)))
         except Exception as e:
             if "404" in str(e): return None
@@ -20,7 +23,7 @@ os.makedirs("data", exist_ok=True)
 for p in PAIRS:
     t0 = time.time()
     jobs = [(p, y, w) for y in range(2015, now.year + 1) for w in range(1, 54)]
-    with ThreadPoolExecutor(12) as ex:
+    with ThreadPoolExecutor(6) as ex:
         parts = [x for x in ex.map(week, jobs) if x is not None and len(x)]
     if not parts: print(p, "no data"); continue
     d = pd.concat(parts)

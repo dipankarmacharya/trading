@@ -4,15 +4,32 @@ on:
     branches: [backtest-2026]
   workflow_dispatch:
 jobs:
-  backtest:
+  get:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        pair: [EURUSD, GBPUSD, USDJPY, AUDUSD, NZDUSD, USDCAD, USDCHF, EURJPY, GBPJPY, AUDJPY, EURGBP, EURCHF]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install pandas
+      - run: python -u backtest/fx_get.py ${{ matrix.pair }}
+      - uses: actions/upload-artifact@v4
+        with: {name: "fx-${{ matrix.pair }}", path: data/}
+  backtest:
+    needs: get
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - run: pip install -r signals/requirements.txt
-      - run: python -u backtest/fx_get.py
+      - uses: actions/download-artifact@v4
+        with: {path: data, merge-multiple: true}
+      - run: ls -la data
       - run: python -u backtest/fx_deep.py
-      - uses: actions/upload-artifact@v4
-        with: {name: fxdata, path: data/, retention-days: 30}
