@@ -39,15 +39,9 @@ def duka_month(sym, y, m, div):
     return d[d.v > 0][["o", "h", "l", "c"]]
 
 def duka(sym, div):
-    now = pd.Timestamp.utcnow(); parts, miss = [], []
-    for y in range(2016, now.year + 1):
-        for m in range(1, 13):
-            if pd.Timestamp(year=y, month=m, day=1, tz="UTC") > now: break
-            p = duka_month(sym, y, m, div)
-            (parts.append(p) if p is not None and len(p) else miss.append(f"{y}-{m:02d}"))
-            time.sleep(0.4)
-    d = pd.concat(parts).sort_index(); d = d[~d.index.duplicated()]
-    print(f"{sym}: {len(parts)} months ok, missing {len(miss)} {miss[:12]}{'...' if len(miss) > 12 else ''}", flush=True)
+    d = pd.read_csv(f"data/{sym}.csv", index_col=0, parse_dates=True)
+    d.index = pd.to_datetime(d.index, utc=True)
+    print(f"{sym}: {len(d)} hourly bars, {d.index[0].date()} .. {d.index[-1].date()}", flush=True)
     return d[d.index.dayofweek < 5]
 
 def yearly(t):
