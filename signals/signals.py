@@ -64,6 +64,13 @@ MT5_NAME = {
 NOTRADE = "If you don't have this trade, do nothing."
 
 
+def stop_hint(price: float, pct: float, side: int = 1) -> str:
+    """'= ~116 points: if you fill near 7,190, put the stop at ~7,306'"""
+    pts = price * pct / 100
+    stop = price - pts if side == 1 else price + pts
+    return f" = ~{pts:,.0f} points. If you fill near {price:,.0f}, put the stop at ~{stop:,.0f}"
+
+
 def label(name: str) -> str:
     """'Nasdaq 100' -> 'NAS100 (Nasdaq 100)'."""
     mt5 = MT5_NAME.get(name, name)
@@ -430,7 +437,7 @@ def rsi2_message(now_utc: datetime, test: bool = False) -> str | None:
                 f"{label(name)}: OPEN BUY at the open, {us_open_npt(day)} Nepal time"
                 f"{' (HALF size: NAS100 is split with Double-5)' if name in RSI2_HALF else ''}.\n"
                 f"  RSI(2) {s['rsi']:.1f} < {RSI2_ENTRY}, close {s['close']:,.1f} above EMA{RSI2_EMA} {s['ema']:,.1f}.\n"
-                f"  Stop loss: {RSI2_STOP_PCT:.0f}% below your fill price.\n"
+                f"  Stop loss: {RSI2_STOP_PCT:.0f}% below your fill{stop_hint(s['close'], RSI2_STOP_PCT)}.\n"
                 f"  Take profit: {(s['tp'] / s['close'] - 1) * 100:+.2f}% from yesterday's close (index {s['tp']:,.1f}). It moves: I'll send a new level each morning while you're in.")
             if ACCOUNT_SIZE > 0:
                 notional = ACCOUNT_SIZE * RISK_PCT / RSI2_STOP_PCT
@@ -523,7 +530,8 @@ def d5_message(now_utc: datetime, test: bool = False) -> str | None:
     if s["state"] == "new":
         body = (f"{lab}: OPEN BUY at the open, {day} Nepal time (HALF size: NAS100 is split with RSI(2)).\n"
                 f"  Close {s['close']:,.1f} is the lowest close of the last {D5_N} days and above SMA{D5_SMA} {s['sma']:,.1f}.\n"
-                f"  Stop loss: {D5_STOP_PCT:.0f}% below your fill. No take profit: I'll tell you when to close.")
+                f"  Stop loss: {D5_STOP_PCT:.0f}% below your fill{stop_hint(s['close'], D5_STOP_PCT)}.\n"
+                f"  No take profit: I'll tell you when to close.")
     elif s["state"] == "exit":
         pct = (s["close"] / s["entry"] - 1) * 100
         body = f"{lab}: CLOSE your BUY at the open, {day} Nepal time ({s['why']}; {pct:+.2f}% so far from ~{s['entry']:,.1f}). {NOTRADE}"
@@ -608,7 +616,8 @@ def wr_message(now_utc: datetime, test: bool = False) -> str | None:
         body = (f"{lab}: OPEN BUY at the open, {day} Nepal time.\n"
                 f"  Close {s['close']:,.1f} is in the bottom {pos:.0f}% of the last {WR_LB} days' range "
                 f"({s['low']:,.1f}-{s['high']:,.1f}) and above SMA{WR_SMA} {s['sma']:,.1f}.\n"
-                f"  Stop loss: {WR_STOP_PCT:.0f}% below your fill. No take profit: I'll tell you when to close.")
+                f"  Stop loss: {WR_STOP_PCT:.0f}% below your fill{stop_hint(s['close'], WR_STOP_PCT)}.\n"
+                f"  No take profit: I'll tell you when to close.")
     elif s["state"] == "exit":
         pct = (s["close"] / s["entry"] - 1) * 100
         body = f"{lab}: CLOSE your BUY at the open, {day} Nepal time ({s['why']}; {pct:+.2f}% so far from ~{s['entry']:,.1f}). {NOTRADE}"
@@ -749,8 +758,9 @@ def _keltner_message(now_utc, test, title, symbol, get_daily, open_str, long_onl
         body = (f"{lab}: {word[s['side']]} at the open, {day} Nepal time.\n"
                 f"  Keltner stochastic {s['ks']:.0f} ({'below' if s['side'] == 1 else 'above'} "
                 f"{KELT_T if s['side'] == 1 else 100 - KELT_T}).\n"
-                f"  Stop loss: {pct:.2f}% {'below' if s['side'] == 1 else 'above'} your fill "
-                f"({KELT_STOP_ATR[s['side']]:.0f}x ATR, about {s['stop_dist']:,.0f} index points).\n"
+                f"  Stop loss: {s['stop_dist']:,.0f} points {'below' if s['side'] == 1 else 'above'} your fill "
+                f"({pct:.2f}%, {KELT_STOP_ATR[s['side']]:.0f}x ATR). If you fill near {s['close']:,.0f}, "
+                f"put the stop at ~{s['close'] - s['side'] * s['stop_dist']:,.0f}.\n"
                 f"  No fixed take profit: I'll tell you when to close.")
     elif s["state"] == "open":
         dist = abs(s["close"] - s["stop"]) / s["close"] * 100
@@ -831,7 +841,7 @@ def tom_message(now_utc: datetime, test: bool = False) -> str | None:
     if s["state"] == "new":
         body = (f"{lab}: OPEN BUY at the open, {day} Nepal time.\n"
                 f"  Month-end window starts (hold about 7 trading days).\n"
-                f"  Stop loss: {TOM_STOP_PCT:.0f}% below your fill (emergency only).\n"
+                f"  Stop loss (emergency only): {TOM_STOP_PCT:.0f}% below your fill{stop_hint(s['close'], TOM_STOP_PCT)}.\n"
                 f"  No take profit: I'll tell you when to close (after the 3rd trading day of next month).")
     elif s["state"] == "open":
         body = (f"{lab}: HOLD your BUY (opened {s['entry_day']:%a %d %b} ~{s['entry']:,.1f}, "
@@ -1024,8 +1034,9 @@ def us_open_message(now_utc: datetime, test: bool = False) -> str | None:
     body = "\n\n".join(acts) if acts else "No new orders at tonight's open."
     if holds:
         body += "\n\nKEEP OPEN tonight, don't close (only if you have these trades):\n\n" + "\n\n".join(holds)
+    assets = [a for a, code in (("S&P 500", "SPX500"), ("Nasdaq 100", "NAS100")) if code in body] or ["S&P 500", "Nasdaq 100"]
     return (header(f"US open in ~30 min ({us_open_npt(today)} Nepal): tonight's orders",
-                   ["S&P 500", "Nasdaq 100"], test) + "\n" + body +
+                   assets, test) + "\n" + body +
             "\n\nSame orders as this morning's messages. If you already placed them, ignore this.")
 
 
