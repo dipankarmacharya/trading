@@ -6,10 +6,11 @@ on:
 jobs:
   backtest:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - run: pip install -r signals/requirements.txt
-      - run: python -u backtest/gold_channel2.py
+      - run: python -u backtest/fx_get.py USDJPY
+      - run: python -u backtest/new_dec21.py
