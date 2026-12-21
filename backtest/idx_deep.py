@@ -5,7 +5,7 @@ import lzma, struct, time, os, sys, urllib.request, warnings
 import numpy as np, pandas as pd
 warnings.filterwarnings("ignore")
 exec(open("backtest/daily_scan.py").read().split('if __name__')[0])
-SYMS = {"USA500IDXUSD": "S&P 500", "USATECHIDXUSD": "Nasdaq 100", "USA30IDXUSD": "Dow 30",
+SYMS = {"USATECHIDXUSD": "Nasdaq 100", "USA30IDXUSD": "Dow 30",
         "DEUIDXEUR": "DAX 40", "JPNIDXJPY": "Nikkei 225", "GBRIDXGBP": "FTSE 100"}
 T_END = time.time() + 48 * 60
 def month(sym, y, m):
@@ -25,9 +25,12 @@ def month(sym, y, m):
     d[["o", "c", "l", "h"]] /= 1000
     return d[d.v > 0][["o", "h", "l", "c"]]
 def get(sym):
-    f = f"data/{sym}.csv"
-    if os.path.exists(f):
-        d = pd.read_csv(f, index_col=0); d.index = pd.to_datetime(d.index, utc=True); return d
+    import glob
+    fs = sorted(glob.glob(f"data/{sym}_*.csv"))
+    if fs:
+        d = pd.concat([pd.read_csv(f, index_col=0) for f in fs]); d.index = pd.to_datetime(d.index, utc=True)
+        d = d.sort_index(); d = d[~d.index.duplicated()]
+        print(f"{sym}: {len(d)} bars {d.index[0].date()}..{d.index[-1].date()} median price {d.c.median():.1f}", flush=True); return d
     now = pd.Timestamp.utcnow(); parts = []; fails = 0
     for y in range(2015, now.year + 1):
         for m in range(1, 13):
@@ -63,7 +66,7 @@ def tod(name, d, cost=.0002):
         print(f"   {'LONG ' if side>0 else 'SHORT'} {h:02d}->{h+L:02d} UTC: 1st half {ma:+.3f}% t={ta:+.2f} | 2nd half {mb:+.3f}% t={tb:+.2f} n={n} {flag}")
 for sym, name in SYMS.items():
     try:
-        d = get(sym)
+        d = get(sym); d.attrs['weekdays_only'] = True
         if len(d) < 20000: print(name, "too little data", len(d)); continue
         scan(f"{name} range breakout", d, .0002, frac=True)
         tod(name, d)

@@ -1,16 +1,37 @@
 name: Backtest (replay bot rules)
 on:
+  push:
+    branches: [backtest-2026]
+    paths: ['backtest/idx_deep.py', 'backtest/duka_get.py', '.github/workflows/backtest.yml']
   workflow_dispatch:
 jobs:
-  backtest:
+  get:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 58
+    strategy:
+      fail-fast: false
+      matrix:
+        sym: [USATECHIDXUSD, USA30IDXUSD, DEUIDXEUR, JPNIDXJPY, GBRIDXGBP]
+        span: ["2015 2020", "2021 2026"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install pandas
+      - run: python -u backtest/duka_get.py ${{ matrix.sym }} ${{ matrix.span }}
+      - uses: actions/upload-artifact@v4
+        with: {name: "d-${{ matrix.sym }}-${{ strategy.job-index }}", path: data/, retention-days: 30}
+  test:
+    needs: get
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - run: pip install -r signals/requirements.txt
+      - uses: actions/download-artifact@v4
+        with: {path: data, merge-multiple: true}
+      - run: ls -la data
       - run: python -u backtest/idx_deep.py
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: {name: idxdata, path: data/, retention-days: 30}
