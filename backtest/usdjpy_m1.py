@@ -51,10 +51,9 @@ def run(sf=1.0, E=16, be=None):
 def st(r):
     r = np.asarray(r); w, l = r[r > 0].sum(), -r[r < 0].sum(); return f"PF {w/l:.2f} avg {r.mean():+.3f}R win {np.mean(r>0)*100:.0f}% n={len(r)}"
 mid = pd.Timestamp("2021-01-01", tz="UTC")
-for sf, E, be in ((1.0, 16, None), (.75, 16, None), (.5, 16, None), (1.0, 18, None), (.5, 18, None), (.5, 16, 1), (.5, 18, 1), (1.0, 20, None), (.5, 20, None)):
-    t = run(sf, E, be)
-    print(f"stop {sf:.2f}x range, exit {E} UTC, BE {be}: 2015-20 {st(t.R[t.day<mid])} | 2021-26 {st(t.R[t.day>=mid])} | total {t.R.sum():+.0f}R", flush=True)
-t = run(.5, 16); t["y"] = t.day.dt.year
-print("half-stop exit16 by year (sum R):", t.groupby("y").R.sum().round(1).to_dict())
-b = run(1.0, 16); b["y"] = b.day.dt.year
-print("baseline by year (sum R):        ", b.groupby("y").R.sum().round(1).to_dict())
+for sf in (1.0, .9, .8, .75, .7, .6, .5):
+    t = run(sf, 16); t["y"] = t.day.dt.year
+    yrs = t.groupby("y").R.sum()
+    print(f"stop {sf:.2f}x, exit 16: 2015-20 {st(t.R[t.day<mid])} | 2021-26 {st(t.R[t.day>=mid])} | total {t.R.sum():+.0f}R | losing years {(yrs<0).sum()} | worst year {yrs.min():+.1f}R | max DD {(t.R.cumsum()-t.R.cumsum().cummax()).min():+.1f}R", flush=True)
+t = run(.75, 16); t["y"] = t.day.dt.year
+print("0.75 stop by year:", t.groupby("y").R.sum().round(1).to_dict())
