@@ -1,7 +1,5 @@
 name: Backtest (replay bot rules)
 on:
-  push:
-    branches: [backtest-2026]
   workflow_dispatch:
 jobs:
   backtest:
