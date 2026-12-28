@@ -30,6 +30,7 @@ e50 = H1.c.ewm(span=50, adjust=False).mean().values; e200 = H1.c.ewm(span=200, a
 dO, dH, dL, dC = (D1[c].values for c in "ohlc"); dts = D1.index
 ts = H1.index
 
+LOCAL_DOW = {"UTC": ts.dayofweek.values, "NPT": ts.tz_convert("Asia/Kathmandu").dayofweek.values}
 def fvg_target(i_entry, side, entry, tf):
     """nearest untapped FVG beyond entry in the trade direction, formed before entry. returns price or None"""
     if tf == "1h":
@@ -54,7 +55,7 @@ def fvg_target(i_entry, side, entry, tf):
             if after_max < bot and (best is None or bot < best): best = bot
     return best
 
-def run(N=5, TOL=.006, W=120, trend=True, sides=(-1, 1), tp="1h", cost=.0012, max_hold=336):
+def run(N=5, TOL=.006, W=120, trend=True, sides=(-1, 1), tp="1h", cost=.0012, max_hold=336, days=None, tz="UTC"):
     n = len(C); piv_h = []; piv_l = []; trades = []
     setups = []   # dicts
     busy_until = -1
@@ -88,7 +89,7 @@ def run(N=5, TOL=.006, W=120, trend=True, sides=(-1, 1), tp="1h", cost=.0012, ma
             if swept:
                 s.setdefault("sweep_ext", Hh[t] if sd < 0 else L[t])
                 s["sweep_ext"] = max(s["sweep_ext"], Hh[t]) if sd < 0 else min(s["sweep_ext"], L[t])
-            if "sweep_ext" in s and ((sd < 0 and C[t] < lvl) or (sd > 0 and C[t] > lvl)) and t > busy_until:
+            if "sweep_ext" in s and ((sd < 0 and C[t] < lvl) or (sd > 0 and C[t] > lvl)) and t > busy_until and (days is None or LOCAL_DOW[tz][t] in days):
                 e = C[t]; stop = s["sweep_ext"] * (1.001 if sd < 0 else .999); risk = abs(stop - e)
                 if risk / e < .002 or risk / e > .08: continue
                 if tp == "2R": tgt = e + sd * 2 * risk
@@ -114,29 +115,30 @@ def st(r):
 mid = pd.Timestamp("2022-01-01", tz="UTC")
 def show(lab, t):
     print(f"{lab:46s} ALL {st(t.R)} | 2017-21 {st(t.R[t.t < mid])} | 2022-26 {st(t.R[t.t >= mid])}", flush=True)
-base = run(); show("MAIN: N5, tol .6%, trend on, both sides, 1h FVG", base)
-show("  shorts only (his example)", base[base.side < 0]); show("  longs only", base[base.side > 0])
-print("  median target distance:", round(base.rr.median(), 2), "R; median stop size:", round(base.riskpct.median() * 100, 2), "% of price")
-print("  by year:", base.groupby(base.t.dt.year).R.sum().round(1).to_dict())
-print("  last 12 months:", st(base.R[base.t >= base.t.max() - pd.Timedelta(days=365)]))
-show("cost 0.05% instead of 0.12%", run(cost=.0005))
-show("target = daily FVG", run(tp="1d")); show("target = fixed 2R", run(tp="2R"))
-show("no trend filter", run(trend=False))
-for N in (3, 8): show(f"swing size N={N}", run(N=N))
-for tol in (.003, .01): show(f"double-top tolerance {tol*100:.1f}%", run(TOL=tol))
-# placebo: same entry times, same stop % and target R, random direction
+base = run()
+names = "Mon Tue Wed Thu Fri Sat Sun".split()
+print("=== THURSDAY + FRIDAY ONLY (his claim) ===")
+for tz in ("UTC", "NPT"):
+    for tpv in ("1h", "1d", "2R"):
+        tf = run(days={3, 4}, tz=tz, tp=tpv); show(f"Thu+Fri ({tz} days), target {tpv}", tf)
+tf = run(days={3, 4}, tz="NPT")
+print("  Thu+Fri NPT by year:", tf.groupby(tf.t.dt.year).R.sum().round(1).to_dict())
+print("  Thu+Fri NPT last 12 months:", st(tf.R[tf.t >= tf.t.max() - pd.Timedelta(days=365)]))
+show("  Thu+Fri shorts only", tf[tf.side < 0]); show("  Thu+Fri longs only", tf[tf.side > 0])
+print("=== each day alone (NPT), for comparison ===")
+for k in range(7):
+    show(f"  {names[k]} only", run(days={k}, tz="NPT"))
+# placebo for the Thu/Fri subset
+pos = {t: i for i, t in enumerate(ts)}
 def sim(t_idx, sd, riskpct, rr, cost=.0012, max_hold=336):
     e = C[t_idx]; risk = e * riskpct; stop = e - sd * risk; tgt = e + sd * rr * risk
     for j in range(t_idx + 1, min(len(C), t_idx + max_hold)):
         if (sd < 0 and Hh[j] >= stop) or (sd > 0 and L[j] <= stop): return -1 - cost / riskpct
         if (sd < 0 and L[j] <= tgt) or (sd > 0 and Hh[j] >= tgt): return rr - cost / riskpct
     j = min(len(C) - 1, t_idx + max_hold - 1); return sd * (C[j] - e) / risk - cost / riskpct
-pos = {t: i for i, t in enumerate(ts)}
-ix = [pos[t] for t in base.t]
-real = base.R.values; rp = real[real > 0].sum() / -real[real < 0].sum()
-rng = np.random.default_rng(0); pfs = []
+ix = [pos[t] for t in tf.t]; real = tf.R.values; rp = real[real > 0].sum() / -real[real < 0].sum()
+rng = np.random.default_rng(1); pfs = []
 for k in range(300):
-    sds = rng.choice([-1, 1], len(base))
-    r = np.array([sim(i, s_, rk, rr) for i, s_, rk, rr in zip(ix, sds, base.riskpct, base.rr)])
+    sds = rng.choice([-1, 1], len(tf)); r = np.array([sim(i, s_, rk, rr) for i, s_, rk, rr in zip(ix, sds, tf.riskpct, tf.rr)])
     pfs.append(r[r > 0].sum() / -r[r < 0].sum())
-print(f"  real PF {rp:.2f}; random-direction PF median {np.median(pfs):.2f}; real beats {np.mean(np.array(pfs) < rp)*100:.0f}% of random")
+print(f"Thu+Fri placebo: real PF {rp:.2f}; random-direction median {np.median(pfs):.2f}; real beats {np.mean(np.array(pfs) < rp)*100:.0f}%")
