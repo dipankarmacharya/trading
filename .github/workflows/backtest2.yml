@@ -2,14 +2,15 @@ name: Backtest 2
 on:
   push:
     branches: [backtest-2026]
-    paths: ['backtest/btc_friend.py']
+    paths: ['backtest/patterns.py']
 jobs:
   scalp:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
-      - run: pip install pandas numpy numba
-      - run: python -u backtest/btc_friend.py
+      - run: pip install pandas numpy numba yfinance
+      - run: for p in EURUSD USDJPY GBPUSD; do python -u backtest/fx_get.py $p; done
+      - run: python -u backtest/patterns.py
