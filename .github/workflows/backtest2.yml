@@ -2,7 +2,7 @@ name: Backtest 2
 on:
   push:
     branches: [backtest-2026]
-    paths: ['backtest/patterns.py']
+    paths: ['backtest/stocks_hunt.py']
 jobs:
   scalp:
     runs-on: ubuntu-latest
@@ -11,6 +11,5 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
-      - run: pip install pandas numpy numba yfinance
-      - run: for p in EURUSD USDJPY GBPUSD; do python -u backtest/fx_get.py $p; done
-      - run: python -u backtest/patterns.py
+      - run: pip install pandas numpy yfinance lxml html5lib
+      - run: python -u backtest/stocks_hunt.py
