@@ -1,0 +1,35 @@
+name: Backtest 5
+on:
+  push:
+    branches: [backtest-2026]
+    paths: ['backtest/orb_conf.py', 'backtest/duka_min.py', '.github/workflows/backtest5.yml']
+jobs:
+  get:
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    strategy:
+      fail-fast: false
+      matrix:
+        sym: [USA500IDXUSD, USATECHIDXUSD]
+        span: ["2019 2020", "2021 2022", "2023 2024", "2025 2026"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install pandas
+      - run: python -u backtest/duka_min.py ${{ matrix.sym }} ${{ matrix.span }}
+      - uses: actions/upload-artifact@v4
+        with: {name: "m-${{ matrix.sym }}-${{ strategy.job-index }}", path: data/, retention-days: 30}
+  test:
+    needs: get
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install pandas numpy
+      - uses: actions/download-artifact@v4
+        with: {path: data, merge-multiple: true}
+      - run: python -u backtest/orb_conf.py
